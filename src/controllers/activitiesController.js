@@ -17,7 +17,8 @@ import { G, getDay } from '../state.js';
 import { advanceMinutes } from '../systems/time.js';
 import { getZone, RESOURCES, getZoneStateFor } from '../data/worldMap.js';
 import { reportExplore, reportInvestigate } from './questController.js';
-import { getPriceMultiplier } from './economyController.js';
+import { getPriceMultiplier, changeReputation } from './economyController.js';
+import { getFactionsForZone } from '../data/factions.js';
 import {
   ACTIVITY_TYPES,
   HUNT_BEASTS,
@@ -251,6 +252,10 @@ function doGuard(zone) {
   if (event.type === 'help') {
     const gold = Math.round(roll(event.gold[0], event.gold[1]) * state.lootMult);
     G.gold += gold;
+    const factions = getFactionsForZone(zone.id);
+    if (factions.length > 0) {
+      changeReputation(factions[0].id, event.reputation);
+    }
     return { type: 'reputation', amount: gold, reputation: event.reputation, message: `${event.desc} +${gold}g, reputación +${event.reputation}.` };
   }
 
@@ -297,6 +302,10 @@ function doTalk(zone) {
   }
   if (outcome.type === 'affinity') {
     const gain = roll(2, 5);
+    const factions = getFactionsForZone(zone.id);
+    if (factions.length > 0 && Math.random() < 0.5) {
+      changeReputation(factions[0].id, 1);
+    }
     return { type: 'affinity', amount: gain, message: `Conversación amena. Afinidad con alguien local +${gain}.` };
   }
   if (outcome.type === 'quest') {

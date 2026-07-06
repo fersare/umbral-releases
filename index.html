@@ -113,6 +113,16 @@
   </div>
 </div>
 
+<!-- World memory overlay -->
+<div class="overlay-panel" id="world-memory-overlay">
+  <div class="overlay-card" style="max-width:700px">
+    <button class="overlay-close" onclick="closeOverlay('world-memory-overlay')">✕</button>
+    <div class="overlay-title">🌍 Memoria del Mundo</div>
+    <div id="world-memory-summary" style="margin-bottom:10px;font-size:0.6rem;color:var(--text3)"></div>
+    <div id="world-memory-list" style="display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow-y:auto"></div>
+  </div>
+</div>
+
   <div class="free-mode-card">
     <div class="free-mode-title" id="free-mode-title">⛺ Descanso en Valdris</div>
     <div class="free-mode-subtitle" id="free-mode-subtitle">Un momento de calma antes de que la oscuridad regrese...</div>
@@ -711,6 +721,7 @@
           <button class="quick-nav-btn" onclick="openOverlay('properties-overlay')">🏠 Propiedades</button>
           <button class="quick-nav-btn" onclick="openOverlay('quests-overlay')">📜 Misiones</button>
           <button class="quick-nav-btn" onclick="openOverlay('factions-overlay')">⚔️ Facciones</button>
+          <button class="quick-nav-btn" onclick="openOverlay('world-memory-overlay')">🌍 Mundo</button>
         </div>
       </div>
     </aside>

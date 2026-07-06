@@ -86,6 +86,8 @@ import {
   getEconomySummary,
 } from './controllers/economyController.js';
 import { getFaction } from './data/factions.js';
+import { advanceWorld } from './controllers/worldEventsController.js';
+import { getWorldMemory, summarizeWorldMemory, initWorldMemory } from './controllers/worldMemoryController.js';
 
 // ═════════════════════════════════════
 // GAME STATE
@@ -141,6 +143,7 @@ function applyStoryModifiers(storyId) {
   initForge();
   initQuests();
   initEconomy();
+  initWorldMemory();
   const startZ = setStartZoneForCurrentStory();
   if (startZ) {
     G.discoveredZones = Array.from(new Set([startZ, ...(G.discoveredZones || [])]));
@@ -3791,6 +3794,50 @@ function renderFactionsPanel() {
 window.openFactionsOverlay = openFactionsOverlay;
 
 /**
+ * Abre el overlay de memoria del mundo.
+ */
+function openWorldMemoryOverlay() {
+  initWorldMemory();
+  renderWorldMemoryPanel();
+  document.getElementById('world-memory-overlay').classList.add('active');
+}
+
+/**
+ * Renderiza el panel de memoria del mundo.
+ */
+function renderWorldMemoryPanel() {
+  const summaryEl = document.getElementById('world-memory-summary');
+  const listEl = document.getElementById('world-memory-list');
+  if (!summaryEl || !listEl) return;
+
+  const memory = getWorldMemory();
+  const eventCount = memory.events?.length || 0;
+  summaryEl.innerHTML = `
+    <span>📜 ${eventCount} evento${eventCount !== 1 ? 's' : ''} registrado${eventCount !== 1 ? 's' : ''}</span>
+    ${memory.destroyedZones.length ? ` · 🏚️ ${memory.destroyedZones.length} zonas destruidas` : ''}
+    ${memory.deadNpcs.length ? ` · 💀 ${memory.deadNpcs.length} NPCs muertos` : ''}
+  `;
+
+  const events = (memory.events || []).slice().reverse();
+  if (events.length === 0) {
+    listEl.innerHTML = '<div style="color:var(--text3);font-size:0.7rem;text-align:center">El mundo aún no guarda recuerdos.</div>';
+    return;
+  }
+
+  listEl.innerHTML = events.map(e => `
+    <div class="world-memory-card" style="padding:10px;background:var(--bg2);border:1px solid var(--border1);border-radius:6px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+        <div style="font-size:0.75rem;color:var(--text2)">${e.title}</div>
+        <div style="font-size:0.55rem;color:var(--text3)">Día ${e.day}</div>
+      </div>
+      <div style="font-size:0.6rem;color:var(--text3);margin-top:4px">${e.desc}</div>
+    </div>
+  `).join('');
+}
+
+window.openWorldMemoryOverlay = openWorldMemoryOverlay;
+
+/**
  * Viaje rápido desde el mapa (llamado por onclick en el SVG).
  * Refresca el mapa, la UI de estado y guarda.
  */
@@ -4375,7 +4422,17 @@ function filterJournal(type) {
 
 function advanceTime() {
   const idx = TIME_CYCLE.indexOf(G.timeOfDay);
+  const oldTimeOfDay = G.timeOfDay;
   G.timeOfDay = TIME_CYCLE[(idx + 1) % TIME_CYCLE.length];
+
+  // Si pasamos de noche a amanecer, es un nuevo día
+  if (oldTimeOfDay === 'noche') {
+    G.time.day = (G.time.day || 1) + 1;
+    G.time.totalHours = (G.time.totalHours || 0) + 6;
+    // Eventos mundiales y cambios de facciones
+    advanceWorld(0.25);
+  }
+
   // Random weather change
   if (Math.random() < 0.3) {
     const weathers = ['despejado','despejado','lluvia','tormenta','niebla','nieve'];
@@ -5282,6 +5339,7 @@ function continueGame() {
   initForge();
   initQuests();
   initEconomy();
+  initWorldMemory();
 
   // Asegurar que no queden estados de sesión bloqueantes
   stopEnemyLoop();

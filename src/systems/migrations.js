@@ -353,9 +353,19 @@ function migrateV4ToV5(data) {
     G.worldState.zoneStatus = {};
   }
 
-  for (const [zoneId, entry] of Object.entries(G.worldState.zoneStatus)) {
-    if (!entry.state) {
-      entry.state = 'safe';
+  const zonesToInit = new Set([
+    G.currentZone,
+    ...(G.discoveredZones || []),
+    ...(G.worldState.discoveredZones || []),
+    ...Object.keys(G.worldState.zoneStatus),
+  ].filter(Boolean));
+
+  for (const zoneId of zonesToInit) {
+    if (!G.worldState.zoneStatus[zoneId]) {
+      G.worldState.zoneStatus[zoneId] = { id: zoneId, status: 'visited' };
+    }
+    if (!G.worldState.zoneStatus[zoneId].state) {
+      G.worldState.zoneStatus[zoneId].state = 'safe';
     }
   }
 

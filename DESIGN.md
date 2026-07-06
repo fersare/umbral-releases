@@ -616,6 +616,15 @@ WorldMemory = {
 
 ## 5. Roadmap de desarrollo
 
+> **Estado actual del rediseño (v2.0.0):**
+> - ✅ **Fase 1** — Fundamentos avanzados: estado global v7, migraciones, `NarrativeController`, validación de esquemas JSON para IA.
+> - ⏳ **Fase 2** — Combate reinventado: aún no iniciada.
+> - ⏳ **Fase 3** — Narrativa interactiva: aún no iniciada.
+> - ✅ **Fase 4** — Mundo vivo: facciones, reputación, poder dinámico, estados de zona, calendario y eventos emergentes.
+> - 🔄 **Fase 5** — Inventario, forja, campamento y party: forja y propiedades/campamento implementadas; gestión de party pendiente.
+> - 🔄 **Fase 6** — Eventos de escala y Shared World State: `WorldMemory` persistente, generador de eventos mundiales y panel de memoria en UI implementados; sincronización automática al finalizar historias y adaptación de nuevas historias pendiente de decisiones de diseño.
+> - ⏳ **Fases 7-9** — UI/UX, rediseño de historias y pulido: aún no iniciadas.
+
 ### Fase 1 — Fundamentos (2-3 semanas)
 
 - Reducir y modular `app.js` en controladores especializados:
@@ -673,6 +682,8 @@ WorldMemory = {
 - Consecuencias persistentes en zonas, facciones y NPCs.
 - Adaptación de historias nuevas según `WorldMemory`.
 - Panel de evento de escala en UI.
+
+> **Estado parcial:** `WorldMemoryController` registra eventos, muertes de NPC, zonas destruidas, ascensos/caídas de facciones y historias completadas. `WorldEventsController` genera eventos emergentes que mutan estados de zona y poder de facciones cada día. El panel de memoria del mundo está accesible desde el HUD lateral. Falta la sincronización automática al finalizar historias y la adaptación de prompts de nuevas historias según `WorldMemory`; esto requiere decidir qué hitos son obligatorios y cómo la IA los interpreta.
 
 ### Fase 7 — UI/UX rediseñada (2-3 semanas)
 
