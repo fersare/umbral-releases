@@ -15,6 +15,7 @@
 //   4 — forja: estado de recetas conocidas, contador de crafts y mejor calidad
 //   5 — estados de zona: worldState.zoneStatus[*].state
 //   6 — sistema de misiones: quests con main/secondary/completed/failed
+//   7 — economía y facciones: reputation, factionPower
 // ═══════════════════════════════════════════════════════════
 
 import { STATE_SCHEMA_VERSION } from '../state.js';
@@ -390,12 +391,47 @@ function migrateV5ToV6(data) {
   return data;
 }
 
+/**
+ * Migración v6 → v7.
+ * Añade reputation y factionPower al estado.
+ */
+function migrateV6ToV7(data) {
+  if (!data || typeof data !== 'object') {
+    throw new Error('Guardado inválido: no es un objeto');
+  }
+
+  const G = data.G || {};
+
+  G.meta = {
+    ...G.meta,
+    schemaVersion: 7,
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (typeof G.reputation !== 'object' || G.reputation === null) {
+    G.reputation = {};
+  }
+  if (!G.factionPower || typeof G.factionPower !== 'object') {
+    G.factionPower = {};
+  }
+  if (!G.worldState || typeof G.worldState !== 'object') {
+    G.worldState = {};
+  }
+  if (!G.worldState.factionPower || typeof G.worldState.factionPower !== 'object') {
+    G.worldState.factionPower = {};
+  }
+
+  data.G = G;
+  return data;
+}
+
 const MIGRATIONS = {
   1: migrateV1ToV2,
   2: migrateV2ToV3,
   3: migrateV3ToV4,
   4: migrateV4ToV5,
   5: migrateV5ToV6,
+  6: migrateV6ToV7,
 };
 
 /**

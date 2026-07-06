@@ -9,6 +9,7 @@
 import { G } from '../state.js';
 import { getQuestTemplate, QUEST_TYPES } from '../data/quests.js';
 import { showNotif } from '../ui/notifications.js';
+import { scaleQuestRewards, changeReputation, getFaction } from './economyController.js';
 
 /**
  * Inicializa el estado de misiones si es necesario.
@@ -54,6 +55,7 @@ export function generateQuest(templateId) {
     failed: false,
     rewards: { ...template.rewards },
     giver: template.giver,
+    factionId: template.factionId || null,
     acceptedAt: { day: G.time?.day ?? 1 },
   };
 }
@@ -177,17 +179,20 @@ export function completeQuest(questId) {
   const quest = G.quests.secondary[idx];
   if (!quest.completed) return { ok: false, reason: 'Esta misión aún no está completa.' };
 
-  const rewards = quest.rewards;
-  if (rewards.gold) G.gold += rewards.gold;
-  if (rewards.xp) G.xp = (G.xp || 0) + rewards.xp;
-  if (rewards.reputation && G.reputation !== undefined) {
-    G.reputation = (G.reputation || 0) + rewards.reputation;
+  const scaled = quest.factionId
+    ? scaleQuestRewards(quest.factionId, quest.rewards)
+    : { ...quest.rewards };
+
+  if (scaled.gold) G.gold += scaled.gold;
+  if (scaled.xp) G.xp = (G.xp || 0) + scaled.xp;
+  if (quest.factionId && scaled.reputation) {
+    changeReputation(quest.factionId, scaled.reputation);
   }
 
   G.quests.completed.push(quest);
   G.quests.secondary.splice(idx, 1);
-  showNotif(`🎉 Recompensas: ${rewards.gold || 0}g, ${rewards.xp || 0} XP${rewards.reputation ? `, rep +${rewards.reputation}` : ''}`, 'gold');
-  return { ok: true, rewards };
+  showNotif(`🎉 Recompensas: ${scaled.gold || 0}g, ${scaled.xp || 0} XP${scaled.reputation ? `, rep +${scaled.reputation}` : ''}`, 'gold');
+  return { ok: true, rewards: scaled };
 }
 
 /**

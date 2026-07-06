@@ -77,6 +77,15 @@ import {
   reportInvestigate,
 } from './controllers/questController.js';
 import { getQuestTemplate, getAvailableTemplates } from './data/quests.js';
+import {
+  initEconomy,
+  getPriceMultiplier,
+  getPropertyPrice,
+  getReputation,
+  changeReputation,
+  getEconomySummary,
+} from './controllers/economyController.js';
+import { getFaction } from './data/factions.js';
 
 // ═════════════════════════════════════
 // GAME STATE
@@ -131,6 +140,7 @@ function applyStoryModifiers(storyId) {
   initHousing();
   initForge();
   initQuests();
+  initEconomy();
   const startZ = setStartZoneForCurrentStory();
   if (startZ) {
     G.discoveredZones = Array.from(new Set([startZ, ...(G.discoveredZones || [])]));
@@ -3500,21 +3510,22 @@ function renderPropertyPanel() {
     const isActive = G.housing.activeProperty === p.id;
     const isRentedOut = G.housing.rentedOutProperties.includes(p.id);
     const upgrades = G.housing.upgradesByProperty[p.id] || [];
+    const price = getPropertyPrice(p.zoneId, p.price);
 
     let actions = '';
     if (isOwned) {
       actions += `<button class="btn small" onclick="window.setActivePropertyUI('${p.id}')">Activar</button>`;
       actions += `<button class="btn small" onclick="window.toggleRentOutUI('${p.id}')">${isRentedOut ? 'Dejar de alquilar' : 'Alquilar'}</button>`;
-      actions += `<button class="btn small" onclick="window.sellPropertyUI('${p.id}')">Vender (${Math.floor(p.price * 0.6)}g)</button>`;
+      actions += `<button class="btn small" onclick="window.sellPropertyUI('${p.id}')">Vender (${Math.floor(price * 0.6)}g)</button>`;
       if (upgrades.length < (type?.upgradeSlots || 0)) {
         actions += `<button class="btn small" onclick="window.buyUpgradeUI('${p.id}')">Mejorar</button>`;
       }
     } else if (isRented) {
       actions += `<button class="btn small" onclick="window.setActivePropertyUI('${p.id}')">Activar</button>`;
     } else if (type?.canOwn) {
-      actions += `<button class="btn small" onclick="window.buyPropertyUI('${p.id}')">Comprar (${p.price}g)</button>`;
+      actions += `<button class="btn small" onclick="window.buyPropertyUI('${p.id}')">Comprar (${price}g)</button>`;
     } else {
-      actions += `<button class="btn small" onclick="window.rentPropertyUI('${p.id}')">Alquilar (${p.price}g)</button>`;
+      actions += `<button class="btn small" onclick="window.rentPropertyUI('${p.id}')">Alquilar (${price}g)</button>`;
     }
 
     const upgradesHtml = upgrades.length
@@ -3718,6 +3729,66 @@ window.abandonQuestUI = function(questId) {
   renderQuestPanel();
   updateUI();
 };
+
+/**
+ * Abre el overlay de facciones y economía.
+ */
+function openFactionsOverlay() {
+  initEconomy();
+  renderFactionsPanel();
+  document.getElementById('factions-overlay').classList.add('active');
+}
+
+/**
+ * Renderiza el panel de facciones.
+ */
+function renderFactionsPanel() {
+  const summaryEl = document.getElementById('factions-summary');
+  const listEl = document.getElementById('factions-list');
+  if (!summaryEl || !listEl) return;
+
+  const summary = getEconomySummary();
+  summaryEl.innerHTML = `
+    <span>💰 Multiplicador de precios local: ${summary.currentZoneMult.toFixed(2)}×</span>
+  `;
+
+  const factions = Object.values(FACTIONS);
+  if (factions.length === 0) {
+    listEl.innerHTML = '<div style="color:var(--text3);font-size:0.7rem;text-align:center">No hay facciones conocidas.</div>';
+    return;
+  }
+
+  listEl.innerHTML = factions.map(f => {
+    const rep = summary.reputation[f.id] || 0;
+    const power = summary.factionPower[f.id] || 50;
+    const relation = rep >= 50 ? 'Aliada' : rep <= -50 ? 'Hostil' : 'Neutral';
+    const relationColor = rep >= 50 ? '#2ecc71' : rep <= -50 ? '#c0392b' : '#aaaaaa';
+
+    return `
+      <div class="faction-card" style="padding:10px;background:var(--bg2);border:1px solid var(--border1);border-radius:6px">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+          <div style="flex:1">
+            <div style="font-size:0.75rem;color:${f.color}">${f.icon} ${f.name}</div>
+            <div style="font-size:0.55rem;color:var(--text3);margin-top:2px">${f.desc}</div>
+            <div style="font-size:0.55rem;color:var(--text3);margin-top:4px">
+              Territorios: ${f.territories.join(', ') || 'ninguno'}
+            </div>
+          </div>
+          <div style="text-align:right;font-size:0.6rem">
+            <div style="color:${relationColor}">${relation}</div>
+            <div>Rep: ${rep}/100</div>
+            <div>Poder: ${power}/100</div>
+          </div>
+        </div>
+        <div style="margin-top:6px;height:4px;background:rgba(255,255,255,0.1);border-radius:2px;overflow:hidden">
+          <div style="width:${Math.max(0, Math.min(100, rep + 100) / 2)}%;height:100%;background:${relationColor}"></div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+window.openFactionsOverlay = openFactionsOverlay;
 
 /**
  * Viaje rápido desde el mapa (llamado por onclick en el SVG).
@@ -5210,6 +5281,7 @@ function continueGame() {
   initActivityState();
   initForge();
   initQuests();
+  initEconomy();
 
   // Asegurar que no queden estados de sesión bloqueantes
   stopEnemyLoop();

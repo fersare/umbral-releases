@@ -68,6 +68,7 @@ export const QUEST_TEMPLATES = {
     target: { enemyName: 'Lobo hambriento', count: 3 },
     rewards: { gold: 80, xp: 40, reputation: 5 },
     giver: 'Alguacil del pueblo',
+    factionId: 'gremio_aventureros',
   },
   caza_jabali: {
     id: 'caza_jabali',
@@ -77,6 +78,7 @@ export const QUEST_TEMPLATES = {
     target: { enemyName: 'Jabalí', count: 2 },
     rewards: { gold: 60, xp: 30 },
     giver: 'Granjero local',
+    factionId: 'comerciantes_libres',
   },
 
   // ── Recolección ──
@@ -88,6 +90,7 @@ export const QUEST_TEMPLATES = {
     target: { itemId: 'hierba_silvestre', count: 5 },
     rewards: { gold: 50, xp: 25, reputation: 3 },
     giver: 'Sacerdote del templo',
+    factionId: 'templos_aeturnis',
   },
   mineral_herrero: {
     id: 'mineral_herrero',
@@ -97,6 +100,7 @@ export const QUEST_TEMPLATES = {
     target: { itemId: 'mineral_hierro', count: 4 },
     rewards: { gold: 70, xp: 30 },
     giver: 'Herrero del pueblo',
+    factionId: 'gremio_aventureros',
   },
 
   // ── Exploración ──
@@ -108,6 +112,7 @@ export const QUEST_TEMPLATES = {
     target: { zoneType: 'ruins', count: 2 },
     rewards: { gold: 100, xp: 60 },
     giver: 'Erudito viajero',
+    factionId: 'eruditos_vaelith',
   },
   mapear_bosque: {
     id: 'mapear_bosque',
@@ -117,6 +122,7 @@ export const QUEST_TEMPLATES = {
     target: { zoneType: 'wild', count: 3 },
     rewards: { gold: 90, xp: 50 },
     giver: 'Cartógrafo del gremio',
+    factionId: 'gremio_aventureros',
   },
 
   // ── Investigación ──
@@ -128,6 +134,7 @@ export const QUEST_TEMPLATES = {
     target: { clueType: 'eco', count: 3 },
     rewards: { gold: 120, xp: 70, reputation: 10 },
     giver: 'Archivera del gremio',
+    factionId: 'eruditos_vaelith',
   },
 
   // ── Recompensas ──
@@ -139,6 +146,7 @@ export const QUEST_TEMPLATES = {
     target: { enemyName: 'Vientogris', count: 1 },
     rewards: { gold: 300, xp: 150, reputation: 15 },
     giver: 'Capitán de la guardia',
+    factionId: 'corona_aldenmoor',
   },
 };
 

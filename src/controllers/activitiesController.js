@@ -17,6 +17,7 @@ import { G, getDay } from '../state.js';
 import { advanceMinutes } from '../systems/time.js';
 import { getZone, RESOURCES, getZoneStateFor } from '../data/worldMap.js';
 import { reportExplore, reportInvestigate } from './questController.js';
+import { getPriceMultiplier } from './economyController.js';
 import {
   ACTIVITY_TYPES,
   HUNT_BEASTS,
@@ -306,10 +307,10 @@ function doTalk(zone) {
 
 function doTrade(zone) {
   const state = getZoneStateFor(zone.id);
-  // Precio dinámico simple: 0.8–1.2 según peligro de zona.
-  const priceMult = 0.8 + Math.random() * 0.4;
-  const prosperity = zone.type === 'city' ? 1.1 : 1.0;
-  const mult = priceMult * prosperity * state.priceMult;
+  const economyMult = getPriceMultiplier(zone.id);
+  // Variación local pequeña
+  const localVar = 0.9 + Math.random() * 0.2;
+  const mult = economyMult * localVar;
 
   return {
     type: 'trade',

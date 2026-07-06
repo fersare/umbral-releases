@@ -23,6 +23,7 @@ import {
   getUpgradesForType,
 } from '../data/properties.js';
 import { getZone } from '../data/worldMap.js';
+import { getPropertyPrice } from './economyController.js';
 import { showNotif } from '../ui/notifications.js';
 
 /**
@@ -59,19 +60,20 @@ export function buyProperty(propertyId) {
     return { ok: false, reason: 'Ya posees esta propiedad.' };
   }
 
-  if (G.gold < p.price) {
-    return { ok: false, reason: `Necesitas ${p.price} de oro.` };
+  const price = getPropertyPrice(p.zoneId, p.price);
+  if (G.gold < price) {
+    return { ok: false, reason: `Necesitas ${price} de oro.` };
   }
 
-  G.gold -= p.price;
+  G.gold -= price;
   G.housing.ownedProperties.push(propertyId);
-  G.housing.totalInvested += p.price;
+  G.housing.totalInvested += price;
 
   if (!G.housing.activeProperty) {
     G.housing.activeProperty = propertyId;
   }
 
-  showNotif(`🏠 Compraste ${p.name} por ${p.price}g.`, 'item');
+  showNotif(`🏠 Compraste ${p.name} por ${price}g.`, 'item');
   return { ok: true };
 }
 
@@ -89,15 +91,16 @@ export function rentProperty(propertyId) {
     return { ok: false, reason: 'Ya alquilas esta propiedad.' };
   }
 
-  if (G.gold < p.price) {
-    return { ok: false, reason: `Necesitas ${p.price} de oro para alquilar.` };
+  const price = getPropertyPrice(p.zoneId, p.price);
+  if (G.gold < price) {
+    return { ok: false, reason: `Necesitas ${price} de oro para alquilar.` };
   }
 
-  G.gold -= p.price;
+  G.gold -= price;
   G.housing.rentedProperties.push(propertyId);
   G.housing.activeProperty = propertyId;
 
-  showNotif(`🛏️ Alquilaste ${p.name} por ${p.price}g.`, 'item');
+  showNotif(`🛏️ Alquilaste ${p.name} por ${price}g.`, 'item');
   return { ok: true };
 }
 
@@ -114,7 +117,8 @@ export function sellProperty(propertyId) {
   const idx = G.housing.ownedProperties.indexOf(propertyId);
   if (idx === -1) return { ok: false, reason: 'No posees esta propiedad.' };
 
-  const sellPrice = Math.floor(p.price * 0.6);
+  const currentPrice = getPropertyPrice(p.zoneId, p.price);
+  const sellPrice = Math.floor(currentPrice * 0.6);
   G.gold += sellPrice;
   G.housing.ownedProperties.splice(idx, 1);
 

@@ -363,7 +363,17 @@ El modo libre no puede ser "escribir cazar y ya". Cada actividad debe tener un *
 | `src/controllers/forgeController.js` | Creación, mejora y reparación de equipo a partir de materiales. |
 | `src/data/quests.js` | Plantillas de misiones por tipo (caza, recolección, exploración, etc.). |
 | `src/controllers/questController.js` | Aceptar, progresar, completar y entregar misiones con recompensas. |
+| `src/data/factions.js` | Facciones del mundo, territorios y relaciones. |
+| `src/controllers/economyController.js` | Precios dinámicos, reputación y poder de facciones. |
 | `src/app.js` | Integra las actividades en el modo libre y muestra tarjetas según el tipo de zona. |
+
+#### Economía y facciones
+
+- **Facciones**: Gremio de Aventureros, Corona de Aldenmoor, Templos de Aeturnis, Cazadores de Cicatriz, Secta del Umbral, Eruditos de Vaelith, Comerciantes Libres.
+- **Reputación**: sube al completar misiones; afecta precios y recompensas.
+- **Precios dinámicos**: dependen del estado de zona, reputación con la facción local y facciones aliadas/enemigas.
+- **Poder de facción**: varía según eventos de mundo; afecta quién controla una región.
+- **UI**: overlay de facciones con reputación y poder. |
 
 #### Sistema de misiones
 
