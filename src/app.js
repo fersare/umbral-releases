@@ -11,7 +11,7 @@ import { TRANSFORM_CD } from './data/combat.js';
 import { Music } from './systems/audio.js';
 import { SAVE_KEY, storySaveKey, saveGame, loadGame, exportSave, importSave } from './systems/saveLoad.js';
 import { flash, flashTransform, showTransformName, getTransformColor, showNotif } from './ui/notifications.js';
-import { repairJSON, extractNarrationFallback, extractPartialResponse } from './systems/narrative.js';
+import { extractPartialResponse } from './systems/narrative.js';
 import {
   logCombat, updateEnemyBar, updateEnemyStatusUI, showEnemyIntent,
   updateCombatItemButtons, updateCombatSkillButtons, showCombatToggleBar, hideCombatToggleBar,
@@ -30,12 +30,27 @@ import {
 } from './combat/combat.js';
 
 import { G, createDefaultGameState, resetGameState, setGameState } from './state.js';
+import {
+  callNarrative,
+  parseNarrativeResponse,
+  getNarrativeErrorMessage,
+} from './controllers/narrativeController.js';
 
 // ═════════════════════════════════════
 // GAME STATE
 // ═════════════════════════════════════
 // El objeto de estado global G se importa desde './state.js' para permitir
 // que otros módulos (guardado, combate, narrativa) accedan al mismo estado.
+
+/**
+ * Añade mensajes al historial de IA manteniendo un límite de 28 entradas
+ * (equivalente a 14 turnos de conversación).
+ */
+function pushHistoryMessages(userMsg, assistantMsg) {
+  G.history.push(userMsg);
+  G.history.push(assistantMsg);
+  if (G.history.length > 28) G.history = G.history.slice(-28);
+}
 
 // ─────────────────────────────────────
 // SKILLS DATA
@@ -1269,62 +1284,6 @@ function quickAct(el) {
 // ─────────────────────────────────────
 // AI CALL
 // ─────────────────────────────────────
-async function callClaude(userMsg, systemPrompt, { onStream } = {}) {
-  const messages = [...G.history, { role: 'user', content: userMsg }];
-
-  try {
-    let text = '';
-
-    if (onStream && typeof onStream === 'function') {
-      // Modo streaming: el modelo va devolviendo fragmentos mientras genera.
-      text = await sendChatStream({
-        systemPrompt,
-        messages,
-        maxTokens: 3500,
-        onChunk: (delta, full) => onStream(full),
-      });
-    } else {
-      // Modo completo: esperamos toda la respuesta.
-      text = await sendChat({
-        systemPrompt,
-        messages,
-        maxTokens: 3500,
-      });
-    }
-
-    // Update history (keep last 14 turns)
-    G.history.push({ role: 'user', content: userMsg });
-    G.history.push({ role: 'assistant', content: text });
-    if (G.history.length > 28) G.history = G.history.slice(-28);
-
-    return text;
-  } catch (err) {
-    console.error('LLM error:', err.status, err.message);
-
-    // ── Rate limit (429) — mensaje amigable con tiempo de reset ──
-    if (err.status === 429) {
-      const resetAt = err.resetsAt;
-      let resetMsg = '';
-      if (resetAt) {
-        const resetDate = new Date(resetAt * 1000);
-        const now = new Date();
-        const diffMin = Math.ceil((resetDate - now) / 60000);
-        resetMsg = diffMin > 0
-          ? ` El límite se reinicia en ~${diffMin} minuto${diffMin !== 1 ? 's' : ''}.`
-          : ` El límite se reinicia pronto.`;
-      }
-      addStory(
-        `⏳ Límite de uso alcanzado.\n\nHas enviado demasiadas solicitudes en las últimas horas.${resetMsg}\n\nEspera unos minutos antes de continuar. Tu progreso está guardado — puedes cargar tu partida cuando el límite se reinicie.`,
-        'system'
-      );
-      throw new Error(`API 429: rate limit exceeded`);
-    }
-
-    addStory(`⚠ Error de IA: ${err.message}`, 'system');
-    throw err;
-  }
-}
-
 // ─────────────────────────────────────
 // JSON REPAIR / PARTIAL EXTRACTION (narrative.js)
 // ─────────────────────────────────────
@@ -2187,11 +2146,22 @@ Genera 3 acciones iniciales de exploración — una para examinar los mensajes e
       setLoading(false); return;
     }
     addStreamingEntry();
-    const raw = await callClaude(initPrompt, sysPrompt, {
-      onStream: (fullText) => updateStreamingEntry(fullText)
+    const result = await callNarrative({
+      userMsg: initPrompt,
+      systemPrompt: sysPrompt,
+      history: G.history,
+      onStream: (fullText) => updateStreamingEntry(fullText),
     });
     removeStreamingEntry();
-    processResponse(raw);
+
+    if (!result.ok) {
+      const msg = getNarrativeErrorMessage(result.error);
+      addStory(msg, 'system');
+      throw result.error;
+    }
+
+    pushHistoryMessages(result.userMessage, result.assistantMessage);
+    processResponse(result.text);
   } catch(e) {
     removeStreamingEntry();
     console.error('initStory error:', e);
@@ -2219,22 +2189,11 @@ function initStoryPanels() {
 // PROCESS AI RESPONSE
 // ─────────────────────────────────────
 function processResponse(raw) {
-  let data = null;
+  const parsed = parseNarrativeResponse(raw);
 
-  // Pass 1: direct parse
-  try {
-    const jsonMatch = raw.match(/\{[\s\S]*\}/);
-    data = JSON.parse(jsonMatch ? jsonMatch[0] : raw);
-  } catch(e) {
-    // Pass 2: robust repair
-    data = repairJSON(raw);
-  }
-
-  if (!data) {
-    // Pass 3: extract narration only
-    const narr = extractNarrationFallback(raw);
-    if (narr && narr.length > 10) {
-      addStory(narr, 'narrator');
+  if (!parsed.ok) {
+    if (parsed.fallbackNarration && parsed.fallbackNarration.length > 10) {
+      addStory(parsed.fallbackNarration, 'narrator');
       addSystem('⚠ Respuesta parcial recuperada. Continúa tu acción.');
     } else {
       addStory('Las palabras del destino se pierden por un instante...', 'system');
@@ -2242,6 +2201,8 @@ function processResponse(raw) {
     updateUI();
     return;
   }
+
+  const data = parsed.data;
 
   // ── MEMORIA EMOCIONAL ──────────────────────────────────────
   // Flashback (antes de la narración principal — se inserta al principio)
@@ -2681,19 +2642,28 @@ async function sendAction() {
     }
 
     addStreamingEntry();
-    while (!raw && attempts < 2) {
-      try {
-        raw = await callClaude(finalText, sysPrompt, {
-          onStream: (fullText) => updateStreamingEntry(fullText)
-        });
-      } catch(e) {
+    let result = null;
+    while ((!result || !result.ok) && attempts < 2) {
+      result = await callNarrative({
+        userMsg: finalText,
+        systemPrompt: sysPrompt,
+        history: G.history,
+        onStream: (fullText) => updateStreamingEntry(fullText),
+      });
+      if (!result.ok) {
         attempts++;
-        if (attempts >= 2) throw e;
+        if (attempts >= 2) {
+          const msg = getNarrativeErrorMessage(result.error);
+          addStory(msg, 'system');
+          throw result.error;
+        }
         await new Promise(r => setTimeout(r, 1200));
       }
     }
     removeStreamingEntry();
-    processResponse(raw);
+
+    pushHistoryMessages(result.userMessage, result.assistantMessage);
+    processResponse(result.text);
     saveGame();
     if (!G.inCombat && !G.lastTurnWasCombat) checkFreeMode();
     G.lastTurnWasCombat = false;
@@ -2834,11 +2804,21 @@ export async function streamCombatTransition(userMsg) {
   addStreamingEntry();
   try {
     const sysPrompt = buildSystemPrompt();
-    const raw = await callClaude(userMsg, sysPrompt, {
-      onStream: (fullText) => updateStreamingEntry(fullText)
+    const result = await callNarrative({
+      userMsg,
+      systemPrompt: sysPrompt,
+      history: G.history,
+      onStream: (fullText) => updateStreamingEntry(fullText),
     });
     removeStreamingEntry();
-    processResponse(raw);
+
+    if (!result.ok) {
+      console.error('streamCombatTransition error:', result.error);
+      return;
+    }
+
+    pushHistoryMessages(result.userMessage, result.assistantMessage);
+    processResponse(result.text);
   } catch (e) {
     removeStreamingEntry();
     console.error('streamCombatTransition error:', e);
