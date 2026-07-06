@@ -14,7 +14,7 @@
 
 // Versión del esquema de estado. Se incrementa cuando cambia la
 // estructura de G de forma incompatible con guardados anteriores.
-export const STATE_SCHEMA_VERSION = 2;
+export const STATE_SCHEMA_VERSION = 3;
 
 // ═══════════════════════════════════════════════════════════
 // CONSTRUCTOR DE ESTADO POR DEFECTO
@@ -168,9 +168,14 @@ export function createDefaultGameState(options = {}) {
 
     // ── HOGAR Y PROPIEDADES ──
     housing: {
-      activeProperty: null,
-      ownedProperties: [],
-      rentIncome: 0,
+      activeProperty: null,        // id de la propiedad usada como base actual
+      ownedProperties: [],         // ids de propiedades compradas
+      rentedProperties: [],        // ids de propiedades alquiladas (room)
+      rentedOutProperties: [],     // ids de propiedades en alquiler para ingresos
+      upgradesByProperty: {},      // { propertyId: [upgradeId, ...] }
+      lastRentCollection: null,    // día del último cobro de alquileres
+      totalRentEarned: 0,          // estadística acumulada
+      totalInvested: 0,            // oro total invertido en propiedades
     },
 
     // ── MUNDO ──

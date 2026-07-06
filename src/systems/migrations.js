@@ -10,6 +10,8 @@
 //   1 — formato legacy sin campo meta.schemaVersion
 //   2 — estado con meta.schemaVersion, inventory2, party, camp, time,
 //       worldState, quests y campos de combate declarados
+//   3 — housing expandido: rentedProperties, rentedOutProperties,
+//       upgradesByProperty, lastRentCollection, totalRentEarned, totalInvested
 // ═══════════════════════════════════════════════════════════
 
 import { STATE_SCHEMA_VERSION } from '../state.js';
@@ -249,8 +251,54 @@ function migrateV1ToV2(data) {
   return data;
 }
 
+/**
+ * Migración v2 → v3.
+ * Expande el sistema de hogar con nuevos campos de alquiler y mejoras.
+ */
+function migrateV2ToV3(data) {
+  if (!data || typeof data !== 'object') {
+    throw new Error('Guardado inválido: no es un objeto');
+  }
+
+  const G = data.G || {};
+
+  G.meta = {
+    ...G.meta,
+    schemaVersion: 3,
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (!G.housing || typeof G.housing !== 'object') {
+    G.housing = {};
+  }
+
+  const h = G.housing;
+  if (!Array.isArray(h.ownedProperties)) h.ownedProperties = [];
+  if (!Array.isArray(h.rentedProperties)) h.rentedProperties = [];
+  if (!Array.isArray(h.rentedOutProperties)) {
+    // Si existía rentIncome como número, interpretarlo como propiedades ya en alquiler.
+    // Mantenemos compatibilidad sin inventar datos.
+    h.rentedOutProperties = [];
+  }
+  if (!h.upgradesByProperty || typeof h.upgradesByProperty !== 'object') {
+    h.upgradesByProperty = {};
+  }
+  if (h.lastRentCollection === undefined) h.lastRentCollection = G.day ?? 1;
+  if (typeof h.totalRentEarned !== 'number') h.totalRentEarned = 0;
+  if (typeof h.totalInvested !== 'number') {
+    h.totalInvested = h.ownedProperties.length > 0 ? 0 : 0;
+  }
+
+  // El campo legacy rentIncome ya no se usa; se calcula dinámicamente.
+  delete h.rentIncome;
+
+  data.G = G;
+  return data;
+}
+
 const MIGRATIONS = {
   1: migrateV1ToV2,
+  2: migrateV2ToV3,
 };
 
 /**

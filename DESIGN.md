@@ -323,6 +323,14 @@ El sistema de **hogar** transforma el campamento en una propiedad del jugador de
 - **Inversiones**: comprar negocios o tierras que generan ganancias periódicas.
 - **Botín de combate**: oro y objetos vendibles.
 
+#### Archivos del sistema de hogar
+
+| Archivo | Responsabilidad |
+|---|---|
+| `src/data/properties.js` | Definición de tipos de propiedad, mejoras y propiedades del mundo. |
+| `src/controllers/housingController.js` | Compra, venta, alquiler, mejoras, cobro de rentas y cálculo de bonus. |
+| `src/state.js` | Estado `housing` con propiedades, mejoras y estadísticas económicas. |
+
 ---
 
 ### 2.20 Modo libre y actividades de zona

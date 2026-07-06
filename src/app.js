@@ -36,6 +36,20 @@ import {
   parseNarrativeResponse,
   getNarrativeErrorMessage,
 } from './controllers/narrativeController.js';
+import {
+  initHousing,
+  buyProperty,
+  rentProperty,
+  sellProperty,
+  setActiveProperty,
+  toggleRentOut,
+  buyUpgrade,
+  collectRent,
+  getRestBonus,
+  getStorageCapacity,
+  getPropertiesInZone,
+  getHousingSummary,
+} from './controllers/housingController.js';
 
 // ═════════════════════════════════════
 // GAME STATE
@@ -87,6 +101,7 @@ function applyStoryModifiers(storyId) {
 
   // Zona inicial según la historia — dinámica (mapa mundial unificado)
   initZoneStatus();
+  initHousing();
   const startZ = setStartZoneForCurrentStory();
   if (startZ) {
     G.discoveredZones = Array.from(new Set([startZ, ...(G.discoveredZones || [])]));
@@ -4227,8 +4242,9 @@ function _doActivityCore(cardId, actType) {
       break;
     }
     case 'rest': {
-      const hpHeal = Math.floor(G.maxHp * (0.4 + Math.random() * 0.3));
-      const mpHeal = Math.floor(G.maxMp * (0.3 + Math.random() * 0.3));
+      const restBonus = getRestBonus();
+      const hpHeal = Math.floor(G.maxHp * (0.4 + Math.random() * 0.3 + restBonus));
+      const mpHeal = Math.floor(G.maxMp * (0.3 + Math.random() * 0.3 + restBonus * 0.8));
       G.hp = Math.min(G.maxHp, G.hp + hpHeal);
       G.mp = Math.min(G.maxMp, G.mp + mpHeal);
       // Clear negative status effects on rest
@@ -4237,7 +4253,8 @@ function _doActivityCore(cardId, actType) {
       G.statusEffects = G.statusEffects.filter(s => !clearable.includes(s));
       resultText = `+${hpHeal} HP, +${mpHeal} MP`;
       if (cleared.length) resultText += ` ✓ ${cleared.join(', ')} curado`;
-      logFreeMode(`🏕️ Descanso: recuperaste ${hpHeal} HP y ${mpHeal} MP${cleared.length ? '. Estados curados: '+cleared.join(', ') : ''}`);
+      const bonusText = restBonus > 0 ? ` (bonus hogar +${Math.round(restBonus * 100)}%)` : '';
+      logFreeMode(`🏕️ Descanso${bonusText}: recuperaste ${hpHeal} HP y ${mpHeal} MP${cleared.length ? '. Estados curados: '+cleared.join(', ') : ''}`);
       Music.sfx('heal');
       // Update FM bars
       document.getElementById('fm-hp-bar').style.width = `${(G.hp/G.maxHp)*100}%`;
@@ -4684,6 +4701,10 @@ function continueGame() {
 
   // Restaurar estado migrado y validado
   setGameState(save.G);
+
+  // Asegurar que estructuras opcionales estén inicializadas tras carga
+  initHousing();
+  initZoneStatus();
 
   // Asegurar que no queden estados de sesión bloqueantes
   stopEnemyLoop();
@@ -5389,6 +5410,15 @@ Object.assign(window, {
   mobileNav,
   handleKey,
   showMapZoneDetail,
+  // Hogar y propiedades
+  buyProperty,
+  rentProperty,
+  sellProperty,
+  setActiveProperty,
+  toggleRentOut,
+  buyUpgrade,
+  collectRent,
+  getHousingSummary,
   // Historias / clases / progresión (usados en HTML generado dinámicamente)
   selectStory,
   startNewStorySave,
