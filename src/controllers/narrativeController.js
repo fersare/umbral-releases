@@ -13,6 +13,7 @@
 
 import { sendChat, sendChatStream } from '../ai/llmAdapter.js';
 import { repairJSON, extractNarrationFallback, extractPartialResponse } from '../systems/narrative.js';
+import { validateAIResponse } from '../systems/aiSchema.js';
 
 const DEFAULT_MAX_TOKENS = 3500;
 
@@ -72,32 +73,49 @@ export function parseNarrativeResponse(raw) {
   const trimmed = raw.trim();
 
   // 1. Intentar parseo directo
+  let parsed = null;
   try {
-    const parsed = JSON.parse(trimmed);
-    if (parsed && typeof parsed === 'object') {
-      return { ok: true, data: parsed };
-    }
+    parsed = JSON.parse(trimmed);
   } catch (e) {
     // continuar con reparación
   }
 
   // 2. Reparación heurística
-  const repaired = repairJSON(trimmed);
-  if (repaired && typeof repaired === 'object') {
-    return { ok: true, data: repaired };
+  if (!parsed || typeof parsed !== 'object') {
+    parsed = repairJSON(trimmed);
   }
 
-  // 3. Fallback: extraer narración aunque el JSON esté roto
-  const fallbackNarration = extractNarrationFallback(trimmed);
-  if (fallbackNarration) {
+  if (!parsed || typeof parsed !== 'object') {
+    // 3. Fallback: extraer narración aunque el JSON esté roto
+    const fallbackNarration = extractNarrationFallback(trimmed);
+    if (fallbackNarration) {
+      return {
+        ok: false,
+        fallbackNarration,
+        error: 'JSON irreparable; se recuperó solo la narración',
+      };
+    }
+
+    return { ok: false, error: 'No se pudo parsear ni reparar la respuesta de la IA' };
+  }
+
+  // 4. Validar contra esquema
+  const validation = validateAIResponse(parsed);
+  if (!validation.ok) {
+    console.warn('[NarrativeController] Respuesta de IA no cumple el esquema:', validation.errors);
+
+    // Intentar recuperar la narración como fallback
+    const fallbackNarration =
+      typeof parsed.narration === 'string' ? parsed.narration : extractNarrationFallback(trimmed);
+
     return {
       ok: false,
       fallbackNarration,
-      error: 'JSON irreparable; se recuperó solo la narración',
+      error: `Esquema inválido: ${validation.errors.join('; ')}`,
     };
   }
 
-  return { ok: false, error: 'No se pudo parsear ni reparar la respuesta de la IA' };
+  return { ok: true, data: parsed };
 }
 
 /**

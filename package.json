@@ -5,7 +5,7 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "check": "node --check src/app.js && node --check src/main.js && node --check src/ai/llmAdapter.js && node --check src/config/llm.js",
+    "check": "node --check src/app.js && node --check src/main.js && node --check src/state.js && node --check src/systems/saveLoad.js && node --check src/systems/migrations.js && node --check src/systems/aiSchema.js && node --check src/controllers/narrativeController.js && node --check src/ai/llmAdapter.js && node --check src/config/llm.js",
     "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build"
