@@ -226,7 +226,193 @@
 
 ---
 
-> **Nota sobre lore**: el lore detallado del mundo de Umbral (cronología completa, evento SSS+, mitología, facciones, etc.) se documentará en un archivo separado. `DESIGN.md` se centra en mecánicas, sistemas y estructura de implementación.
+### 2.18 Mapa del mundo
+
+El mapa de Umbral es **tipo 2: mapa de regiones con terreno**, funcional primero y visualmente pulido en fases posteriores. Es un sistema de juego real, no decoración.
+
+#### Arquitectura del mapa
+
+- **Mapa mundial unificado**: todas las historias de Umbral ocurren en el mismo mundo, compartiendo regiones y zonas.
+- **Crossovers separados**: Re:Zero, Kisaki y El Sistema Está Roto son cápsulas que no aparecen en el mapa de Umbral ni alteran `WorldMemory`.
+- **Instancias narrativas dentro de Umbral**: algunas historias tienen zonas cerradas con mapa propio (ej. Aistair como dungeon de 20 pisos, ruinas selladas, Zonas Rupturadas). Estas se representan como "puertas" en el mapa mundial que conducen a una instancia.
+
+#### Regiones principales
+
+| Región | Característica | Historias asociadas |
+|---|---|---|
+| **Vaeldor** | Corazón del mundo, gremios, bosques | Aventurero Desde Cero, Más Rápido Que el Héroe |
+| **Vaelith** | Ritualista, inestable, tierra de los Ecos | ECO |
+| **Aldenmoor** | Reinos, maldiciones ancestrales | Maldición Heredada |
+| **Velcarn** | Costas, cicatrices, coleccionistas | Cicatriz |
+| **Dravenn** | Identidad fracturada, réplicas | Réplica, Paralelo |
+| **Vaelmoor** | Mundos paralelos, sacrificio | El Precio del Reino |
+| **Valdenn** | Dungeon Aistair, sentencia | Aistair |
+| **Aeturnis** | Dioses, templos, política divina | Dios Roto |
+| **Mireth** | Plano espejo, versiones alternativas | Paralelo |
+| **Aeldryn** | Monumentos, ancestros invocados | El Mundo Que Te Recuerda |
+| **Zonas Rupturadas** | Tiempo roto, ecos del pasado/futuro | Eventos de escala, El Recipiente |
+
+#### Interactividad obligatoria
+
+- **Viajar**: click en zona descubierta consume tiempo. El coste depende de la distancia, el terreno y el estado de la zona.
+- **Explorar**: click en zona adyacente no descubierta inicia exploración con riesgo/recompensa.
+- **Información al hover**: nombre, región, estado, facción dominante, quest activa, peligro estimado, recursos disponibles.
+- **Filtros**: quests, facciones, recursos, eventos de escala.
+- **Marcadores de historia**: indican dónde debe ir el jugador para continuar el capítulo actual.
+- **Eventos visibles**: alertas de escala, zonas corruptas, facciones en guerra.
+- **Fast travel**: desde el campamento/casa activa si está desbloqueado.
+
+#### Estados de zona
+
+Cada zona puede tener estados que afectan narrativa, combate, comercio y viaje:
+
+- `safe`: normal, comercio estable, viaje seguro.
+- `tense`: facciones en conflicto, precios alterados, encuentros peligrosos.
+- `dangerous`: enemigos activos, viaje arriesgado, mejores botines.
+- `corrupted`: corrupción mágica, enemigos alterados, recursos especiales.
+- `destroyed`: destruida por evento de escala o jugador; consecuencia persistente en `WorldMemory`.
+- `prosperous`: economía fuerte, mejores precios, más misiones.
+- `ruins`: ruinas explorables, secretos, peligros antiguos.
+
+---
+
+### 2.19 Hogar, propiedades y economía
+
+El sistema de **hogar** transforma el campamento en una propiedad del jugador dentro del mundo. Aplica a todas las historias de Umbral; los crossovers no tienen este sistema.
+
+#### Niveles de hogar
+
+| Tipo | Cómo se obtiene | Funciones |
+|---|---|---|
+| **Campamento provisional** | Por defecto al inicio | Descanso básico, almacenamiento limitado, curación lenta. |
+| **Cuarto alquilado** | Pagar en posada de ciudad | Mejor descanso, almacenamiento medio, acceso a tablón de misiones. |
+| **Casa comprada** | Comprar en pueblo/ciudad | Almacén grande, taller básico, espacio para aliados, decoración. |
+| **Propiedad rural** | Comprar fuera de ciudad | Huerto de hierbas, caza cercana, privacidad, expansiones baratas. |
+| **Fortaleza/base** | Evento de historia o gran inversión | Forja completa, múltiples aliados, defensa, eventos especiales. |
+
+#### Propiedades comprables
+
+- Cada zona del mapa puede tener propiedades disponibles con precio y tipo.
+- El jugador puede **comprar, vender, mejorar y alquilar** propiedades.
+- Las propiedades generan ingresos pasivos si se alquilan.
+- Cada propiedad tiene **upgrades**: forja, huerto, estudio, barracones, sala de trofeos, etc.
+- El hogar **activo** es la base actual del jugador. Puede cambiarse entre propiedades poseídas.
+
+#### Rol narrativo
+
+- El hogar es principalmente **comodidad y progresión opcional**.
+- En algunas historias, tener familia o pareja puede requerir una casa como condición narrativa.
+- Aliados pueden vivir en el hogar, dando bonuses o desbloqueando diálogos.
+- El hogar puede ser atacado o amenazado por eventos de escala.
+
+#### Fuentes de ingreso
+
+- **Misiones**: recompensas del gremio, nobles, facciones.
+- **Materiales**: venta de pieles, minerales, hierbas, objetos comunes.
+- **Forja**: crear y vender equipo.
+- **Alquileres**: ingreso pasivo de propiedades poseídas.
+- **Inversiones**: comprar negocios o tierras que generan ganancias periódicas.
+- **Botín de combate**: oro y objetos vendibles.
+
+---
+
+### 2.20 Modo libre y actividades de zona
+
+El modo libre no puede ser "escribir cazar y ya". Cada actividad debe tener un **sistema propio o minijuego** que sea significativo y conecte con el resto del juego.
+
+#### Actividades por zona
+
+| Actividad | Sistema / minijuego | Produce |
+|---|---|---|
+| **Cazar** | Sistema de pistas, seguimiento, emboscada y combate contra bestias específicas. | Pieles, huesos, carne, colmillos, esencias. |
+| **Farmear / Recolectar** | Minijuego de timing o búsqueda en zonas con recursos limitados por día. | Hierbas, minerales, madera, bayas. |
+| **Explorar ruinas** | Progresión por capas, decisiones de ruta, trampas, encuentros, cofres. | Objetos antiguos, materiales raros, lore, peligro. |
+| **Hacer guardia** | Sistema de turnos donde ocurren eventos aleatorios con riesgo/beneficio. | Oro, reputación, encuentros con NPCs. |
+| **Entrenar** | Sistema de ejercicios repetibles con coste de tiempo y energía. | XP, stats temporales, desbloqueo de técnicas. |
+| **Conversar** | Diálogos estructurados con NPCs de la zona; sube afinidad/lealtad. | Información, misiones, técnicas de combate, romance. |
+| **Comerciar** | Comprar/vender con precios dinámicos por facción y estado de zona. | Equipo, consumibles, materiales, propiedades. |
+| **Investigar** | Sistema de pistas acumuladas sobre misterios de la zona/historia. | Revelaciones, misiones secundarias, objetos de historia. |
+| **Descansar** | Elección de tipo de descanso (ligero, profundo, vigilado) con eventos. | Recuperación HP/MP, posibles encuentros o sueños. |
+| **Meditar** | Minijuego de concentración para recuperar MP o limpiar estados. | MP, claridad, resistencia a estados negativos. |
+
+#### Diseño de cada actividad
+
+##### Cazar
+
+1. El jugador elige una zona con fauna.
+2. Se generan pistas (huellas, sonidos, restos) que revelan la presa.
+3. Elige táctica: emboscar, perseguir, usar cebo, esperar.
+4. La táctica afecta probabilidad de éxito y calidad de la presa.
+5. Si tiene éxito, entra en combate contra la bestia.
+6. Tras el combate, obtiene materiales según tabla de botín y si dañó o no la piel.
+7. Presas legendarias requieren investigación, preparación y quizás aliados.
+
+##### Farmear / Recolectar
+
+1. La zona tiene nodos de recursos con abundancia diaria.
+2. El jugador recorre el área; algunos recursos requieren herramientas (pico, hacha, guantes).
+3. Minijuego de timing para recolectar sin dañar el recurso.
+4. Recursos comunes se renuevan cada día; raros tienen temporizadores más largos.
+5. Zonas peligrosas tienen mejores recursos pero riesgo de encuentros.
+
+##### Explorar ruinas
+
+1. Entrada a una ruina o dungeon menor.
+2. Progresión por salas con decisiones de ruta (izquierda/derecha/centro).
+3. Cada sala puede tener: combate, trampa, cofre, lore, punto seguro.
+4. Sistema de "profundidad": cuanto más profundo, mejor botín pero más peligro.
+5. El jugador puede retirarse con lo recolectado o arriesgarse a seguir.
+6. Morir o quedar atrapado tiene consecuencias narrativas o de estado.
+
+##### Hacer guardia
+
+1. El jugador pasa un turno patrullando una zona.
+2. Ocurren 1-3 eventos aleatorios ponderados por el estado de la zona.
+3. Eventos posibles: comerciante necesita ayuda, emboscada, avistamiento de bestia, mensajero, noche tranquila.
+4. Las decisiones en los eventos afectan reputación, oro y facciones.
+
+##### Entrenar
+
+1. Elige enfoque: fuerza, magia, agilidad, vitalidad, técnica.
+2. Cada sesión consume tiempo y energía.
+3. Progresión con riesgo de lesión si se entrena demasiado.
+4. Entrenar con un aliado desbloquea técnicas combinadas.
+
+##### Conversar
+
+1. Lista de NPCs presentes en la zona.
+2. Diálogos estructurados por temas + chat libre para aliados de alta lealtad.
+3. Cada conversación consume tiempo y puede revelar información, misiones o cambiar relaciones.
+4. NPCs tienen horarios y ubicaciones; no siempre están disponibles.
+
+##### Comerciar
+
+1. Cada zona tiene comerciantes con inventario propio.
+2. Precios dinámicos según: facción dominante, prosperidad de la zona, reputación del jugador, eventos activos.
+3. El jugador puede vender materiales, equipo y objetos de historia.
+4. Comerciantes especiales aparecen en ciertas condiciones.
+
+##### Investigar
+
+1. La zona tiene pistas dispersas (NPCs, objetos, lugares).
+2. Al acumular pistas se desbloquean conclusiones.
+3. Las conclusiones pueden abrir misiones secundarias, revelar secretos o desbloquear zonas.
+
+##### Descansar
+
+1. Elige duración y tipo de descanso.
+2. Eventos nocturnos pueden ocurrir: sueños, emboscadas, visitas, revelaciones.
+3. Descansar en casa/campamento seguro recupera más; descansar en zona peligrosa es arriesgado.
+
+##### Meditar
+
+1. Minijuego de respiración/concentración (puede ser visual o basado en timing).
+2. Recupera MP y reduce estados negativos.
+3. En historias específicas, la meditación puede tener efectos narrativos (contactar ecos, estabilizar divinidad).
+
+---
+
+> **Nota sobre lore**: el lore detallado del mundo de Umbral (cronología completa, evento SSS+, mitología, facciones, etc.) se documenta en `LORE.md`. `DESIGN.md` se centra en mecánicas, sistemas y estructura de implementación.
 
 ## 3. Decisiones de diseño confirmadas
 
@@ -250,6 +436,13 @@
 | Estructura de historias | Ciclos narrativos con pilares inamovibles. |
 | Evento SSS+ | Mecánica implementable; lore detallado en documento separado. |
 | UI/UX | Rediseño dinámico e inmersivo por fases. |
+| Mapa | Tipo 2: mapa de regiones con terreno, funcional primero. Híbrido: mundo abierto unificado + instancias narrativas. |
+| Hogar/propiedades | Sí, en todas las historias de Umbral. Comodidad principal, requisito narrativo opcional. |
+| Economía | Múltiples fuentes: misiones, materiales, forja, alquileres, inversiones, botín. |
+| Crossovers en mapa | No. Son cápsulas separadas que no aparecen en el mapa de Umbral. |
+| Modo libre | Cada actividad tiene sistema propio o minijuego (cazar, farmear, explorar, etc.). |
+| Recursos por zona | Sí. Cada zona tiene recursos específicos según su bioma y estado. |
+| Viaje por mapa | Libre pero con coste de tiempo; restricciones dependen de la historia. |
 
 ---
 
@@ -287,12 +480,19 @@ G = {
     compatibility: {} // mapa de tensiones entre aliados
   },
 
-  // Campamento
+  // Campamento / Hogar
   camp: {
     level: 1,
     unlocked: ['forge_basic', 'rest', 'storage'],
     alliesPresent: [],
     upgrades: []
+  },
+
+  // Hogar y propiedades
+  housing: {
+    activeProperty: null,      // id de la propiedad usada como base actual
+    ownedProperties: [],       // [{ id, zone, type, upgrades, assignedAllies, storedItems }]
+    rentIncome: 0,             // oro por día de alquileres
   },
 
   // Tiempo y misiones
@@ -307,8 +507,20 @@ G = {
   // Mundo vivo
   worldState: {
     factionPower: {},
-    zoneStatus: {},
-    pendingEvents: []
+    zoneStatus: {},      // { [zoneId]: { status, faction, prosperity, event } }
+    regionStatus: {},    // { [regionId]: { stability, season, controlledBy } }
+    pendingEvents: [],
+    discoveredZones: [],
+    currentZone: null,
+  },
+
+  // Mapa
+  map: {
+    mode: 'world',         // 'world' | 'instance'
+    instanceId: null,      // id de instancia activa (Aistair, etc.)
+    filters: [],           // filtros visuales activos
+    zoom: 1,
+    pan: { x: 0, y: 0 },
   }
 }
 
@@ -459,17 +671,20 @@ Para la metodología completa y los mínimos de calidad, consultar `AGENTS.md`.
 
 ---
 
-## 8. Preguntas pendientes para cerrar el primer sprint
+## 8. Preguntas pendientes
 
 1. **¿Por cuál fase quieres empezar?**
    - A) Fase 1: Fundamentos + modularización.
    - B) Fase 2: Combate reinventado.
-   - C) Fase 5: Inventario + Forja + Campamento.
+   - C) Fase 5: Inventario + Forja + Campamento + Mapa.
    - D) Fase 3: Narrativa interactiva + conversaciones.
    - E) Fase 6: Eventos de escala + Shared World State.
    - F) Fase 7: UI/UX rediseñada.
+   - G) Nuevo: Mapa + Hogar + Economía + Modo libre detallado.
 
-2. **¿El campamento debe ser una zona física en el mapa o un overlay accesible desde zonas seguras?**
+2. **¿Qué historias de Umbral deben tener instancias con mapa propio?**
+   - Aistair (dungeon) ya está confirmado.
+   - ¿Alguna otra?
 
 3. **¿El chat libre en conversaciones estará siempre disponible o solo con aliados de alta lealtad?**
 

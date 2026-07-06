@@ -98,6 +98,26 @@ function migrateV1ToV2(data) {
     };
   }
 
+  // Hogar y propiedades
+  if (!G.housing || typeof G.housing !== 'object') {
+    G.housing = {
+      activeProperty: null,
+      ownedProperties: [],
+      rentIncome: 0,
+    };
+  }
+
+  // Mapa
+  if (!G.map || typeof G.map !== 'object') {
+    G.map = {
+      mode: 'world',
+      instanceId: null,
+      filters: [],
+      zoom: 1,
+      pan: { x: 0, y: 0 },
+    };
+  }
+
   // Tiempo estructurado
   if (!G.time || typeof G.time !== 'object') {
     G.time = {
@@ -112,8 +132,20 @@ function migrateV1ToV2(data) {
     G.worldState = {
       factionPower: {},
       zoneStatus: {},
+      regionStatus: {},
       pendingEvents: [],
+      discoveredZones: [G.currentZone || 'altar_septimo'],
+      currentZone: G.currentZone || 'altar_septimo',
     };
+  }
+  if (!G.worldState.regionStatus || typeof G.worldState.regionStatus !== 'object') {
+    G.worldState.regionStatus = {};
+  }
+  if (!Array.isArray(G.worldState.discoveredZones)) {
+    G.worldState.discoveredZones = [G.currentZone || 'altar_septimo'];
+  }
+  if (!G.worldState.currentZone) {
+    G.worldState.currentZone = G.currentZone || 'altar_septimo';
   }
 
   // Misiones

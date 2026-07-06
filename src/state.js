@@ -166,6 +166,13 @@ export function createDefaultGameState(options = {}) {
       upgrades: [],
     },
 
+    // ── HOGAR Y PROPIEDADES ──
+    housing: {
+      activeProperty: null,
+      ownedProperties: [],
+      rentIncome: 0,
+    },
+
     // ── MUNDO ──
     currentZone: 'altar_septimo',
     discoveredZones: ['altar_septimo'],
@@ -183,7 +190,19 @@ export function createDefaultGameState(options = {}) {
     worldState: {
       factionPower: {},
       zoneStatus: {},
+      regionStatus: {},
       pendingEvents: [],
+      discoveredZones: ['altar_septimo'],
+      currentZone: 'altar_septimo',
+    },
+
+    // Mapa
+    map: {
+      mode: 'world',
+      instanceId: null,
+      filters: [],
+      zoom: 1,
+      pan: { x: 0, y: 0 },
     },
 
     // Misiones (objetivo de DESIGN.md)
