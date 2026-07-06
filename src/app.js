@@ -22,7 +22,8 @@ import { applyEquipEffects, getEquipBonuses, getEquipEffects } from './systems/e
 import { getActiveAllies } from './systems/party.js';
 import {
   getActiveZones, getActiveZone, getValidZones, getStartZone, discoverZone,
-  renderMiniMap, renderMapFull, buildMapSVG, showMapZoneDetail
+  renderMiniMap, renderMapFull, buildMapSVG, showMapZoneDetail,
+  setStartZoneForCurrentStory, initZoneStatus, travelTo, ZONES, ZONE_STATUS
 } from './systems/world.js';
 import {
   startCombat, beginBattle, endCombat, combatAction, useSkill, useCombatItem,
@@ -84,11 +85,11 @@ function applyStoryModifiers(storyId) {
   // Start items
   if (m.startItems) m.startItems.forEach(item => G.inventory.push(item));
 
-  // Zona inicial según la historia — dinámica
-  const startZ = getStartZone();
+  // Zona inicial según la historia — dinámica (mapa mundial unificado)
+  initZoneStatus();
+  const startZ = setStartZoneForCurrentStory();
   if (startZ) {
-    G.currentZone = startZ;
-    G.discoveredZones = [startZ];
+    G.discoveredZones = Array.from(new Set([startZ, ...(G.discoveredZones || [])]));
     renderMiniMap();
   }
 
@@ -1312,8 +1313,8 @@ function buildSystemPrompt() {
     const q  = eq.quality && eq.quality !== 'common' ? ` (${eq.quality})` : '';
     return `${s}:${eq.name}${q}(+${eq.bonus}${eq.stat}${fx})`;
   }).join(', ');
-  const zoneName = getActiveZones()[G.currentZone]?.name || G.currentZone;
-  const discoveredZoneNames = G.discoveredZones.map(z => getActiveZones()[z]?.name || z).join(', ');
+  const zoneName = ZONES[G.currentZone]?.name || getActiveZones()[G.currentZone]?.name || G.currentZone;
+  const discoveredZoneNames = G.discoveredZones.map(z => ZONES[z]?.name || getActiveZones()[z]?.name || z).join(', ');
 
   const story = STORIES_DATA[G.storyId] || STORIES_DATA["umbral"];
   const storyCtx = story.systemContext || STORIES_DATA["umbral"].systemContext;
@@ -3315,6 +3316,22 @@ function closeOverlay(id) {
   document.getElementById(id).classList.remove('active');
 }
 
+/**
+ * Viaje rápido desde el mapa (llamado por onclick en el SVG).
+ * Refresca el mapa, la UI de estado y guarda.
+ */
+window.gameTravelTo = function gameTravelTo(zoneId) {
+  const result = travelTo(zoneId);
+  if (!result.ok) {
+    showNotif(result.reason || 'No puedes viajar allí.', 'system');
+    return;
+  }
+  renderMapFull();
+  renderMiniMap();
+  updateStatusBar();
+  saveGame();
+};
+
 // ─────────────────────────────────────
 // NPC SYSTEM
 // ─────────────────────────────────────
@@ -3638,7 +3655,7 @@ function renderBestiaryFull() {
       <div class="bestiary-icon">${b.avatar}</div>
       <div class="bestiary-info">
         <div class="bestiary-name">${b.name}</div>
-        <div class="bestiary-details">${b.title} · HP Máx: ${b.maxHp} · Zona: ${getActiveZones()[b.zone]?.name || b.zone}</div>
+        <div class="bestiary-details">${b.title} · HP Máx: ${b.maxHp} · Zona: ${ZONES[b.zone]?.name || getActiveZones()[b.zone]?.name || b.zone}</div>
       </div>
       <div class="bestiary-count">×${b.timesDefeated}</div>
     </div>
@@ -4021,7 +4038,7 @@ function triggerFreeMode() {
   document.getElementById('free-mode-log').innerHTML = '';
 
   // ── Context: zona + hora + clima ──
-  const zone = getActiveZones()[G.currentZone];
+  const zone = ZONES[G.currentZone] || getActiveZones()[G.currentZone];
   const zoneName = zone?.name || 'Valdris';
   const timeLbl  = TIME_LABELS[G.timeOfDay] || 'Día';
   const weatherLbl = WEATHER_LABELS[G.weather] || '';
@@ -4878,11 +4895,13 @@ async function runStoryAutonomousSystems() {
 async function autoAdvanceAldric() {
   const ap = G.aldricProgress;
   const prevEvents = ap.events.slice(-3).map(e => e.summary).join(' | ') || 'ninguno';
-  const activeZones = getActiveZones();
-  const zoneName = activeZones[G.currentZone]?.name || G.currentZone;
+  const zoneName = ZONES[G.currentZone]?.name || getActiveZones()[G.currentZone]?.name || G.currentZone;
 
-  // Aldric avanza por zonas propias — calcular siguiente zona lógica
-  const allZoneIds = Object.keys(activeZones);
+  // Aldric avanza por zonas propias de la historia de aventurero.
+  const aventureroZoneIds = Object.values(ZONES)
+    .filter(z => z.storyId === 'aventurero')
+    .map(z => z.id);
+  const allZoneIds = aventureroZoneIds.length ? aventureroZoneIds : Object.keys(getActiveZones());
   const unclearedZones = allZoneIds.filter(z => !ap.zonesCleared.includes(z) && z !== G.currentZone);
 
   const prompt = `[ALDRIC_AUTO_ADVANCE]
@@ -5074,7 +5093,7 @@ async function fetchAldricNews(resultEl) {
   const ap = G.aldricProgress;
   const turnsSinceLast = G.turn - ap.lastCheckedTurn;
   const prevEvents = ap.events.slice(-3).map(e => e.summary).join(' / ') || 'ninguno conocido';
-  const zone = (getActiveZones()[G.currentZone]?.name) || G.currentZone;
+  const zone = ZONES[G.currentZone]?.name || getActiveZones()[G.currentZone]?.name || G.currentZone;
   const cls  = CLASSES?.[G.playerClass]?.label || G.playerClass;
 
   const prompt = `[SISTEMA — NOTICIAS DE ALDRIC]

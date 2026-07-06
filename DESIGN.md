@@ -262,6 +262,14 @@ El mapa de Umbral es **tipo 2: mapa de regiones con terreno**, funcional primero
 - **Eventos visibles**: alertas de escala, zonas corruptas, facciones en guerra.
 - **Fast travel**: desde el campamento/casa activa si está desbloqueado.
 
+#### Archivos del mapa
+
+| Archivo | Responsabilidad |
+|---|---|
+| `src/data/worldMap.js` | Datos maestros: `REGIONS`, `ZONES`, `RESOURCES` y helpers de consulta. Fuente única de verdad del mundo. |
+| `src/controllers/mapController.js` | Lógica de viaje, descubrimiento, costes temporales y `worldState.zoneStatus`. Sin dependencias de UI. |
+| `src/systems/world.js` | Capa de compatibilidad + renderizado SVG del mapa. Delega viaje/descubrimiento a `MapController`. |
+
 #### Estados de zona
 
 Cada zona puede tener estados que afectan narrativa, combate, comercio y viaje:
