@@ -12,6 +12,7 @@
 //       worldState, quests y campos de combate declarados
 //   3 — housing expandido: rentedProperties, rentedOutProperties,
 //       upgradesByProperty, lastRentCollection, totalRentEarned, totalInvested
+//   4 — forja: estado de recetas conocidas, contador de crafts y mejor calidad
 // ═══════════════════════════════════════════════════════════
 
 import { STATE_SCHEMA_VERSION } from '../state.js';
@@ -296,9 +297,39 @@ function migrateV2ToV3(data) {
   return data;
 }
 
+/**
+ * Migración v3 → v4.
+ * Añade estado de forja.
+ */
+function migrateV3ToV4(data) {
+  if (!data || typeof data !== 'object') {
+    throw new Error('Guardado inválido: no es un objeto');
+  }
+
+  const G = data.G || {};
+
+  G.meta = {
+    ...G.meta,
+    schemaVersion: 4,
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (!G.forge || typeof G.forge !== 'object') {
+    G.forge = {
+      recipesKnown: [],
+      totalCrafts: 0,
+      bestQuality: 'common',
+    };
+  }
+
+  data.G = G;
+  return data;
+}
+
 const MIGRATIONS = {
   1: migrateV1ToV2,
   2: migrateV2ToV3,
+  3: migrateV3ToV4,
 };
 
 /**

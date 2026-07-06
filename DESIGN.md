@@ -359,6 +359,8 @@ El modo libre no puede ser "escribir cazar y ya". Cada actividad debe tener un *
 | `src/data/activities.js` | Definición de actividades, tablas de caza, recolección, eventos de ruinas/guardia. |
 | `src/controllers/activitiesController.js` | Resolución de actividades con sistemas reales, límites diarios y resultados estructurados. |
 | `src/systems/time.js` | Avance del tiempo del mundo: sincroniza `G.time` y `G.timeOfDay`. |
+| `src/data/forge.js` | Recetas de forja, niveles de calidad y tipos de equipo. |
+| `src/controllers/forgeController.js` | Creación, mejora y reparación de equipo a partir de materiales. |
 | `src/app.js` | Integra las actividades en el modo libre y muestra tarjetas según el tipo de zona. |
 
 #### Diseño de cada actividad

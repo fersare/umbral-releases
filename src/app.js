@@ -56,6 +56,13 @@ import {
   doActivity as doActivitySystem,
   getActivitySummary,
 } from './controllers/activitiesController.js';
+import {
+  initForge,
+  craftItem,
+  upgradeItem,
+  listCraftableRecipes,
+  getForgeSummary,
+} from './controllers/forgeController.js';
 
 // ═════════════════════════════════════
 // GAME STATE
@@ -108,6 +115,7 @@ function applyStoryModifiers(storyId) {
   // Zona inicial según la historia — dinámica (mapa mundial unificado)
   initZoneStatus();
   initHousing();
+  initForge();
   const startZ = setStartZoneForCurrentStory();
   if (startZ) {
     G.discoveredZones = Array.from(new Set([startZ, ...(G.discoveredZones || [])]));
@@ -3338,6 +3346,90 @@ function closeOverlay(id) {
 }
 
 /**
+ * Abre el overlay de forja y renderiza las recetas disponibles.
+ */
+function openForgeOverlay() {
+  initForge();
+  renderForgePanel();
+  document.getElementById('forge-overlay').classList.add('active');
+}
+
+/**
+ * Renderiza la lista de recetas de forja.
+ */
+function renderForgePanel() {
+  const summaryEl = document.getElementById('forge-summary');
+  const listEl = document.getElementById('forge-recipes');
+  if (!summaryEl || !listEl) return;
+
+  const summary = getForgeSummary();
+  summaryEl.innerHTML = `
+    <span>🔨 Forjados: ${summary.totalCrafts}</span>
+    <span>⭐ Mejor calidad: ${summary.bestQuality}</span>
+    <span>📜 Recetas: ${summary.recipesKnown}</span>
+    ${summary.forgeBonus > 0 ? `<span>🔥 Bonus de taller: +${Math.round(summary.forgeBonus * 100)}%</span>` : ''}
+  `;
+
+  const recipes = listCraftableRecipes();
+  if (recipes.length === 0) {
+    listEl.innerHTML = '<div style="color:var(--text3);font-size:0.7rem;text-align:center">No conoces recetas aún.</div>';
+    return;
+  }
+
+  listEl.innerHTML = recipes.map(r => {
+    const materialsHtml = Object.entries(r.materials).map(([matId, qty]) => {
+      const owned = getForgeMaterialQty(matId);
+      const ok = owned >= qty;
+      return `<span style="color:${ok ? 'var(--text2)' : '#c0392b'}">${matId}: ${owned}/${qty}</span>`;
+    }).join(' · ');
+
+    const canCraftClass = r.canCraft ? 'can-craft' : 'cannot-craft';
+    const disabled = r.canCraft ? '' : 'disabled';
+
+    return `
+      <div class="forge-recipe ${canCraftClass}" style="padding:10px;background:var(--bg2);border:1px solid var(--border1);border-radius:6px;display:flex;justify-content:space-between;align-items:center;gap:10px">
+        <div style="flex:1">
+          <div style="font-size:0.75rem;color:var(--lavender)">${r.icon} ${r.name}</div>
+          <div style="font-size:0.55rem;color:var(--text3);margin-top:2px">${r.desc}</div>
+          <div style="font-size:0.55rem;color:var(--text3);margin-top:4px">${materialsHtml}</div>
+        </div>
+        <button class="btn small forge-craft-btn" ${disabled} onclick="craftForgeRecipe('${r.id}')" style="white-space:nowrap">
+          Forjar (${r.gold}g)
+        </button>
+      </div>
+    `;
+  }).join('');
+}
+
+function getForgeMaterialQty(matId) {
+  const mats = G.inventory2?.materials || [];
+  const found = mats.find(m => m.id === matId);
+  return found?.qty || 0;
+}
+
+window.craftForgeRecipe = function(recipeId) {
+  const result = craftItem(recipeId);
+  if (!result.ok) {
+    showNotif(result.reason || 'No se pudo forjar.', 'system');
+    return;
+  }
+  // Consumir la acción del modo libre si está activo
+  if (G.inFreeMode && G.freeModeActionsLeft > 0) {
+    G.freeModeActionsLeft--;
+    updateFreeActionsDisplay();
+    const resultEl = document.getElementById('result-forge');
+    if (resultEl) resultEl.textContent = `+${result.item.icon} ${result.item.name}`;
+    logFreeMode(`🔨 Forjaste ${result.item.icon} ${result.item.name} (+${result.item.bonus} ${result.item.stat.toUpperCase()})`);
+    Music.sfx('attack'); flash('gold');
+    closeOverlay('forge-overlay');
+  } else {
+    logFreeMode(`🔨 Forjaste ${result.item.icon} ${result.item.name}`);
+  }
+  renderForgePanel();
+  updateUI();
+};
+
+/**
  * Viaje rápido desde el mapa (llamado por onclick en el SVG).
  * Refresca el mapa, la UI de estado y guarda.
  */
@@ -4441,22 +4533,13 @@ function _doActivityCore(cardId, actType) {
       break;
     }
     case 'forge': {
-      const cost = 20 + G.level * 10;
-      if (G.gold < cost) {
-        card.classList.remove('used'); G.freeModeActionsLeft++; updateFreeActionsDisplay();
-        resultText = `Necesitas ${cost} oro`;
-        logFreeMode(`🔨 Forja: no tienes suficiente oro (necesitas ${cost})`);
-        return;
-      }
-      G.gold -= cost;
-      const statBoost = roll(1, 2);
-      const boostStat = Math.random() < 0.5 ? 'str' : 'vit';
-      G[boostStat] += statBoost;
-      G.maxHp += Math.floor(G.vit * 0.5);
-      resultText = `-${cost} oro, +${statBoost} ${boostStat === 'str' ? 'Fuerza' : 'Vitalidad'}`;
-      logFreeMode(`🔨 Forja: mejora completada. +${statBoost} ${boostStat === 'str' ? 'Fuerza' : 'Vitalidad'}`);
-      Music.sfx('attack'); flash('gold');
-      break;
+      // Abre el panel de forja en lugar de ejecutar una acción directa.
+      // La acción se consume al craftear, no al abrir.
+      card.classList.remove('used');
+      G.freeModeActionsLeft++;
+      updateFreeActionsDisplay();
+      openForgeOverlay();
+      return;
     }
     case 'tavern': {
       const rumors = [
@@ -4831,6 +4914,7 @@ function continueGame() {
   initHousing();
   initZoneStatus();
   initActivityState();
+  initForge();
 
   // Asegurar que no queden estados de sesión bloqueantes
   stopEnemyLoop();
