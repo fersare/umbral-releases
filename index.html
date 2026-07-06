@@ -80,6 +80,17 @@
   </div>
 </div>
 
+<!-- Properties overlay -->
+<div class="overlay-panel" id="properties-overlay">
+  <div class="overlay-card" style="max-width:700px">
+    <button class="overlay-close" onclick="closeOverlay('properties-overlay')">✕</button>
+    <div class="overlay-title">🏠 Propiedades</div>
+    <div id="properties-summary" style="margin-bottom:10px;font-size:0.6rem;color:var(--text3)"></div>
+    <div id="properties-active" style="margin-bottom:12px;padding:10px;background:var(--bg2);border-radius:6px;border:1px solid var(--border1)"></div>
+    <div id="properties-list" style="display:flex;flex-direction:column;gap:8px;max-height:50vh;overflow-y:auto"></div>
+  </div>
+</div>
+
   <div class="free-mode-card">
     <div class="free-mode-title" id="free-mode-title">⛺ Descanso en Valdris</div>
     <div class="free-mode-subtitle" id="free-mode-subtitle">Un momento de calma antes de que la oscuridad regrese...</div>
@@ -675,6 +686,7 @@
           <button class="quick-nav-btn" onclick="openOverlay('bestiary-overlay')">📖 Bestiario</button>
           <button class="quick-nav-btn" onclick="openOverlay('journal-overlay')">📜 Diario</button>
           <button class="quick-nav-btn" onclick="openOverlay('map-overlay')">🗺️ Mapa</button>
+          <button class="quick-nav-btn" onclick="openOverlay('properties-overlay')">🏠 Propiedades</button>
         </div>
       </div>
     </aside>

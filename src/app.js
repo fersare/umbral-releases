@@ -50,6 +50,7 @@ import {
   getPropertiesInZone,
   getHousingSummary,
 } from './controllers/housingController.js';
+import { getProperty, getUpgrade, PROPERTY_TYPES, PROPERTY_UPGRADES } from './data/properties.js';
 import {
   initActivityState,
   canDoActivity,
@@ -3426,6 +3427,169 @@ window.craftForgeRecipe = function(recipeId) {
     logFreeMode(`🔨 Forjaste ${result.item.icon} ${result.item.name}`);
   }
   renderForgePanel();
+  updateUI();
+};
+
+/**
+ * Abre el overlay de propiedades.
+ */
+function openPropertiesOverlay() {
+  initHousing();
+  renderPropertyPanel();
+  document.getElementById('properties-overlay').classList.add('active');
+}
+
+/**
+ * Renderiza el panel de propiedades.
+ */
+function renderPropertyPanel() {
+  const summaryEl = document.getElementById('properties-summary');
+  const activeEl = document.getElementById('properties-active');
+  const listEl = document.getElementById('properties-list');
+  if (!summaryEl || !activeEl || !listEl) return;
+
+  const summary = getHousingSummary();
+  summaryEl.innerHTML = `
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      <span>🏠 Propiedades: ${summary.ownedCount}</span>
+      <span>🛏️ Alquiladas: ${summary.rentedCount}</span>
+      <span>📜 En alquiler: ${summary.rentedOutCount}</span>
+      <span>💰 Renta diaria: ${summary.dailyRent}g</span>
+      <span>⛺ Bonus descanso: ${Math.round(summary.restBonus * 100)}%</span>
+      <span>📦 Almacén: ${summary.storageCapacity}</span>
+      ${summary.rentedOutCount > 0 ? `<button class="btn small" onclick="window.collectRentUI()">💰 Cobrar rentas</button>` : ''}
+    </div>
+  `;
+
+  const activeProp = getProperty(summary.activeProperty);
+  if (activeProp) {
+    const type = PROPERTY_TYPES[activeProp.type];
+    activeEl.innerHTML = `
+      <div style="font-size:0.75rem;color:var(--gold)">🏠 Base activa: ${activeProp.icon} ${activeProp.name}</div>
+      <div style="font-size:0.55rem;color:var(--text3);margin-top:2px">${activeProp.desc}</div>
+      <div style="font-size:0.55rem;color:var(--text3);margin-top:4px">Tipo: ${type?.label || activeProp.type} · Mejoras: ${(G.housing.upgradesByProperty[activeProp.id] || []).length}/${type?.upgradeSlots || 0}</div>
+    `;
+  } else {
+    activeEl.innerHTML = '<div style="font-size:0.6rem;color:var(--text3);text-align:center">Sin base activa. Compra o alquila una propiedad.</div>';
+  }
+
+  const zoneProps = getPropertiesInZone(G.currentZone);
+  if (zoneProps.length === 0) {
+    listEl.innerHTML = '<div style="color:var(--text3);font-size:0.7rem;text-align:center">No hay propiedades disponibles en esta zona.</div>';
+    return;
+  }
+
+  listEl.innerHTML = zoneProps.map(p => {
+    const type = PROPERTY_TYPES[p.type];
+    const isOwned = G.housing.ownedProperties.includes(p.id);
+    const isRented = G.housing.rentedProperties.includes(p.id);
+    const isActive = G.housing.activeProperty === p.id;
+    const isRentedOut = G.housing.rentedOutProperties.includes(p.id);
+    const upgrades = G.housing.upgradesByProperty[p.id] || [];
+
+    let actions = '';
+    if (isOwned) {
+      actions += `<button class="btn small" onclick="window.setActivePropertyUI('${p.id}')">Activar</button>`;
+      actions += `<button class="btn small" onclick="window.toggleRentOutUI('${p.id}')">${isRentedOut ? 'Dejar de alquilar' : 'Alquilar'}</button>`;
+      actions += `<button class="btn small" onclick="window.sellPropertyUI('${p.id}')">Vender (${Math.floor(p.price * 0.6)}g)</button>`;
+      if (upgrades.length < (type?.upgradeSlots || 0)) {
+        actions += `<button class="btn small" onclick="window.buyUpgradeUI('${p.id}')">Mejorar</button>`;
+      }
+    } else if (isRented) {
+      actions += `<button class="btn small" onclick="window.setActivePropertyUI('${p.id}')">Activar</button>`;
+    } else if (type?.canOwn) {
+      actions += `<button class="btn small" onclick="window.buyPropertyUI('${p.id}')">Comprar (${p.price}g)</button>`;
+    } else {
+      actions += `<button class="btn small" onclick="window.rentPropertyUI('${p.id}')">Alquilar (${p.price}g)</button>`;
+    }
+
+    const upgradesHtml = upgrades.length
+      ? `<div style="font-size:0.5rem;color:var(--text3);margin-top:4px">Mejoras: ${upgrades.map(u => getUpgrade(u)?.icon || '').join(' ')}</div>`
+      : '';
+
+    return `
+      <div class="property-card" style="padding:10px;background:var(--bg2);border:1px solid ${isActive ? 'var(--gold)' : 'var(--border1)'};border-radius:6px">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+          <div style="flex:1">
+            <div style="font-size:0.75rem;color:var(--lavender)">${p.icon} ${p.name} ${isActive ? '◉' : ''}</div>
+            <div style="font-size:0.55rem;color:var(--text3);margin-top:2px">${p.desc}</div>
+            <div style="font-size:0.55rem;color:var(--text3);margin-top:4px">
+              Tipo: ${type?.label || p.type} · Almacén: ${type?.baseStorage || 0} · Renta: ${p.rent || 0}g/día
+            </div>
+            ${upgradesHtml}
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">
+            ${actions}
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+// ── Handlers de propiedades expuestos a window ──
+window.openPropertiesOverlay = openPropertiesOverlay;
+
+window.buyPropertyUI = function(id) {
+  const result = buyProperty(id);
+  if (!result.ok) { showNotif(result.reason, 'system'); return; }
+  renderPropertyPanel();
+  updateUI();
+};
+
+window.rentPropertyUI = function(id) {
+  const result = rentProperty(id);
+  if (!result.ok) { showNotif(result.reason, 'system'); return; }
+  renderPropertyPanel();
+  updateUI();
+};
+
+window.sellPropertyUI = function(id) {
+  const result = sellProperty(id);
+  if (!result.ok) { showNotif(result.reason, 'system'); return; }
+  renderPropertyPanel();
+  updateUI();
+};
+
+window.setActivePropertyUI = function(id) {
+  const result = setActiveProperty(id);
+  if (!result.ok) { showNotif(result.reason, 'system'); return; }
+  renderPropertyPanel();
+  updateUI();
+};
+
+window.toggleRentOutUI = function(id) {
+  const result = toggleRentOut(id);
+  if (!result.ok) { showNotif(result.reason, 'system'); return; }
+  renderPropertyPanel();
+  updateUI();
+};
+
+window.buyUpgradeUI = function(propertyId) {
+  const active = G.housing.activeProperty;
+  // Solo mejorar desde la base activa para simplificar
+  if (active !== propertyId) {
+    showNotif('Debes activar esta propiedad para mejorarla.', 'system');
+    return;
+  }
+  const available = Object.values(PROPERTY_UPGRADES).filter(u =>
+    u.type === 'any' || u.type === getProperty(propertyId)?.type
+  );
+  if (available.length === 0) return;
+  // Por ahora compra la primera mejora disponible no comprada
+  const upgrades = G.housing.upgradesByProperty[propertyId] || [];
+  const next = available.find(u => !upgrades.includes(u.id));
+  if (!next) { showNotif('No quedan mejoras disponibles.', 'system'); return; }
+  const result = buyUpgrade(propertyId, next.id);
+  if (!result.ok) { showNotif(result.reason, 'system'); return; }
+  renderPropertyPanel();
+  updateUI();
+};
+
+window.collectRentUI = function() {
+  const result = collectRent();
+  showNotif(result.gold > 0 ? `Cobraste ${result.gold}g de alquileres.` : 'No hay rentas pendientes.', result.gold > 0 ? 'gold' : 'info');
+  renderPropertyPanel();
   updateUI();
 };
 
