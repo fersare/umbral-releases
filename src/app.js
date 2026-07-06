@@ -5388,6 +5388,7 @@ Object.assign(window, {
   sendAction,
   mobileNav,
   handleKey,
+  showMapZoneDetail,
   // Historias / clases / progresión (usados en HTML generado dinámicamente)
   selectStory,
   startNewStorySave,

@@ -268,7 +268,8 @@ El mapa de Umbral es **tipo 2: mapa de regiones con terreno**, funcional primero
 |---|---|
 | `src/data/worldMap.js` | Datos maestros: `REGIONS`, `ZONES`, `RESOURCES` y helpers de consulta. Fuente única de verdad del mundo. |
 | `src/controllers/mapController.js` | Lógica de viaje, descubrimiento, costes temporales y `worldState.zoneStatus`. Sin dependencias de UI. |
-| `src/systems/world.js` | Capa de compatibilidad + renderizado SVG del mapa. Delega viaje/descubrimiento a `MapController`. |
+| `src/ui/mapRenderer.js` | Renderizado SVG del mapa y panel de detalle de zona. Sin lógica de estado. |
+| `src/systems/world.js` | Capa de compatibilidad y coordenación. Delega en `MapController` y `MapRenderer`. |
 
 #### Estados de zona
 

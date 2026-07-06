@@ -3,27 +3,27 @@ import { STORIES_DATA } from '../data/stories.js';
 import { REZERO_ZONES, FALLBACK_ZONES } from '../data/world.js';
 import { showNotif } from '../ui/notifications.js';
 import { Music } from '../systems/audio.js';
+import { getZone } from '../data/worldMap.js';
 import {
-  getZone,
-  getAllZoneIds,
-  getZonesByStory,
   getStartZoneForStory,
   visitZone,
-  learnZone,
   travelTo,
-  canTravelTo,
-  getTravelTimeCost,
   getDiscoveredZoneIds,
   getVisitedZoneIds,
   setStartZoneForCurrentStory,
   initZoneStatus,
-  ZONE_STATUS,
-  ZONES,
 } from '../controllers/mapController.js';
+import { buildMapSVG, showMapZoneDetail as renderShowMapZoneDetail, renderZoneInfo } from '../ui/mapRenderer.js';
 
 // ═══════════════════════════════════════════════════════════
-// Capa de compatibilidad y rendering del mapa.
-// La lógica de viaje/descubrimiento está en controllers/mapController.js.
+// Sistema de mundo — capa de compatibilidad y coordenación.
+//
+// - Lógica de viaje/descubrimiento: controllers/mapController.js
+// - Renderizado SVG: ui/mapRenderer.js
+// - Datos maestros del mundo: data/worldMap.js
+//
+// Este archivo mantiene compatibilidad con zonas legacy de historias
+// y crossovers que no están en el mapa mundial unificado.
 // ═══════════════════════════════════════════════════════════
 
 /**
@@ -38,7 +38,7 @@ export function getActiveZones() {
 }
 
 /**
- * @deprecated Usar getZone(id) desde mapController.
+ * @deprecated Usar getZone(id) desde data/worldMap.js.
  */
 export function getActiveZone(id) {
   return getActiveZones()[id] || getZone(id);
@@ -98,170 +98,20 @@ export function renderMapFull() {
 }
 
 /**
- * Construye el SVG del mapa usando el mapa mundial unificado.
- * Las zonas no descubiertas aparecen tenues pero visibles en el modo completo.
+ * Muestra detalle de zona con fallback a zonas legacy.
+ * Esta es la función expuesta a window para onclick.
  */
-export function buildMapSVG(isFull) {
-  const zones = ZONES;
-  const w = 100, h = 85;
-  let svg = `<svg viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:100%">`;
-
-  // Background subtle gradient
-  svg += `<defs>
-    <radialGradient id="mapbg" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#1a1025" stop-opacity="1"/>
-      <stop offset="100%" stop-color="#0d0812" stop-opacity="1"/>
-    </radialGradient>
-  </defs>
-  <rect width="${w}" height="${h}" fill="url(#mapbg)"/>`;
-
-  initZoneStatus();
-  const status = G.worldState.zoneStatus;
-  const discoveredIds = getDiscoveredZoneIds();
-
-  // Connections — solo entre zonas descubiertas o parcialmente conocidas
-  const drawn = new Set();
-  Object.values(zones).forEach(z => {
-    (z.connections || []).forEach(cid => {
-      const key = [z.id, cid].sort().join('-');
-      if (drawn.has(key)) return;
-      drawn.add(key);
-      const c = zones[cid];
-      if (!c) return;
-      const fromKnown = status[z.id]?.status !== ZONE_STATUS.UNKNOWN;
-      const toKnown = status[cid]?.status !== ZONE_STATUS.UNKNOWN;
-      if (!fromKnown && !toKnown) return;
-      const bothKnown = fromKnown && toKnown;
-      svg += `<line x1="${z.x}" y1="${z.y}" x2="${c.x}" y2="${c.y}"
-        stroke="${bothKnown ? 'rgba(155,114,207,0.35)' : 'rgba(155,114,207,0.1)'}"
-        stroke-width="${bothKnown ? '0.5' : '0.3'}"
-        stroke-dasharray="${bothKnown ? '' : '1.5,1.5'}"/>`;
-    });
-  });
-
-  // Build per-zone event summary (anchors + flags)
-  const zoneEvents = {};
-  if (G.anchors) {
-    G.anchors.forEach(a => {
-      if (a.scene) {
-        Object.values(zones).forEach(z => {
-          if (z.name.toLowerCase().includes(a.scene.toLowerCase()) ||
-              a.scene.toLowerCase().includes(z.name.toLowerCase())) {
-            if (!zoneEvents[z.id]) zoneEvents[z.id] = [];
-            zoneEvents[z.id].push({ type: 'anchor', emotion: a.emotion });
-          }
-        });
-      }
-    });
-  }
-
-  // Zones
-  Object.values(zones).forEach(z => {
-    const zStatus = status[z.id]?.status ?? ZONE_STATUS.UNKNOWN;
-    const discovered = zStatus !== ZONE_STATUS.UNKNOWN;
-    const visited = zStatus === ZONE_STATUS.VISITED;
-    const isCurrent = G.currentZone === z.id;
-    const r = isCurrent ? 3.2 : discovered ? 2.2 : 1.5;
-    const fill = isCurrent ? z.color : discovered ? z.color + 'cc' : '#1e1428';
-    const opacity = isFull ? (discovered ? 1 : 0.25) : (discovered ? 1 : 0);
-    const hasEvents = zoneEvents[z.id] && zoneEvents[z.id].length > 0;
-
-    if (opacity <= 0) return; // En mini-map, no renderizar zonas ocultas
-
-    // Pulse ring for current zone
-    if (isCurrent) {
-      svg += `<circle cx="${z.x}" cy="${z.y}" r="${r + 2.5}" fill="none"
-        stroke="${z.color}" stroke-width="0.4" opacity="0.4"/>`;
-    }
-    // Event dot for zones with anchors
-    if (hasEvents && discovered) {
-      svg += `<circle cx="${z.x + r + 0.8}" cy="${z.y - r - 0.8}" r="1.2"
-        fill="#ff88aa" stroke="none" opacity="0.9"/>`;
-    }
-
-    const zoneLabel = discovered ? z.name : '???';
-    const isClickable = isFull && discovered;
-    const clickHandler = isClickable
-      ? `onclick="showMapZoneDetail('${z.id}')" style="cursor:pointer"`
-      : '';
-
-    svg += `<g opacity="${opacity}" ${clickHandler}>
-      <circle cx="${z.x}" cy="${z.y}" r="${r}"
-        fill="${fill}"
-        stroke="${isCurrent ? '#ffffff' : discovered ? z.color : '#3a2a4a'}"
-        stroke-width="${isCurrent ? '0.6' : '0.3'}"/>
-      ${discovered
-        ? `<text x="${z.x}" y="${z.y + r + 3.5}"
-            text-anchor="middle"
-            style="font-size:${isFull ? '3.2' : '2.4'}px;fill:${isCurrent ? '#fff' : 'rgba(220,200,240,0.85)'};font-family:Lora,serif"
-          >${z.icon ? z.icon + ' ' : ''}${zoneLabel}</text>`
-        : `<text x="${z.x}" y="${z.y + r + 3.5}"
-            text-anchor="middle"
-            style="font-size:2px;fill:rgba(155,114,207,0.3);font-family:monospace"
-          >???</text>`
-      }
-    </g>`;
-  });
-
-  svg += '</svg>';
-  return svg;
-}
-
 export function showMapZoneDetail(zoneId) {
-  const z = getZone(zoneId) || getActiveZone(zoneId);
-  if (!z) return;
-
-  const infoEl = document.getElementById('map-zone-info');
-  if (!infoEl) return;
-
-  initZoneStatus();
-  const isCurrent = G.currentZone === zoneId;
-  const entry = G.worldState.zoneStatus[zoneId];
-  const visitCount = entry?.visits || 0;
-  const canTravel = canTravelTo(zoneId);
-  const travelCost = canTravel ? getTravelTimeCost(G.currentZone, zoneId) : 0;
-
-  const zoneAnchors = G.anchors
-    ? G.anchors.filter(a => a.scene && (
-        z.name.toLowerCase().includes(a.scene.toLowerCase()) ||
-        a.scene.toLowerCase().includes(z.name.toLowerCase())
-      ))
-    : [];
-
-  const anchorHTML = zoneAnchors.length
-    ? `<div style="margin-top:8px">
-        ${zoneAnchors.map(a => `<div style="font-size:0.58rem;color:#ff88aa;margin:2px 0">◈ "${a.summary}"</div>`).join('')}
-      </div>`
-    : '';
-
-  const travelHTML = !isCurrent && canTravel
-    ? `<button class="btn small" style="margin-top:8px" onclick="window.gameTravelTo('${zoneId}')">
-        Viajar (${Math.ceil(travelCost)} min)
-       </button>`
-    : '';
-
-  infoEl.innerHTML = `
-    <div style="font-size:0.9rem;color:${z.color};margin-bottom:4px">${z.icon || '📍'} ${z.name}</div>
-    ${isCurrent ? '<div style="font-size:0.55rem;color:#ffd700;margin-bottom:6px">◉ Ubicación actual</div>' : ''}
-    <div style="font-size:0.65rem;color:rgba(220,200,240,0.75);line-height:1.5;font-style:italic">${z.desc || ''}</div>
-    <div style="font-size:0.55rem;color:rgba(180,160,200,0.6);margin-top:4px">
-      Peligro: ${'★'.repeat(z.danger || 1)}${'☆'.repeat(Math.max(0, 10 - (z.danger || 1)))}
-      ${visitCount > 0 ? ` · Visitada ${visitCount} veces` : ''}
-    </div>
-    ${anchorHTML}
-    ${travelHTML}
-  `;
+  renderShowMapZoneDetail(zoneId, { resolveZone: id => getZone(id) || getActiveZone(id) });
 }
 
-// Exponer helpers que app.js pueda necesitar.
+// Re-exports para consumidores existentes.
 export {
+  buildMapSVG,
+  renderZoneInfo,
   travelTo,
-  canTravelTo,
-  getTravelTimeCost,
   getDiscoveredZoneIds,
   getVisitedZoneIds,
   setStartZoneForCurrentStory,
   getZone,
-  ZONES,
-  ZONE_STATUS,
 };
