@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+src-tauri/target/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Backups y archivos temporales
+*.bak
+*.tmp
+*.old
+
+# Archivos de Tauri innecesarios
+src-tauri/gen/schemas/*.json
+!src-tauri/gen/schemas/windows-schema.json
+!src-tauri/gen/schemas/desktop-schema.json

@@ -1,0 +1,26 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/schema.json",
+  "identifier": "umbral",
+  "description": "Permisos mínimos requeridos por UMBRAL para IA local, actualizaciones y funciones básicas de la app.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:window:default",
+    "core:window:allow-close",
+    "core:window:allow-minimize",
+    "core:window:allow-maximize",
+    "core:window:allow-start-dragging",
+    "core:app:default",
+    "core:app:allow-version",
+    "shell:allow-open",
+    {
+      "identifier": "http:default",
+      "allow": [
+        { "url": "http://localhost:11434" },
+        { "url": "https://github.com" },
+        { "url": "https://*.github.com" },
+        { "url": "https://*.githubusercontent.com" }
+      ]
+    }
+  ]
+}

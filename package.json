@@ -1,0 +1,19 @@
+{
+  "name": "umbral-isekai-fantasy",
+  "version": "2.0.0",
+  "description": "Novela Isekai Interactiva con IA local (Ollama) y organización modular.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "check": "node --check src/app.js && node --check src/main.js && node --check src/ai/llmAdapter.js && node --check src/config/llm.js",
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.11.4"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.11.1"
+  }
+}
