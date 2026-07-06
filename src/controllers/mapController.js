@@ -25,6 +25,8 @@ import {
   getStartZoneForStory,
   getAllZoneIds,
   getAllRegionIds,
+  getZoneState,
+  getDefaultZoneState,
 } from '../data/worldMap.js';
 import { STORIES_DATA } from '../data/stories.js';
 import { showNotif } from '../ui/notifications.js';
@@ -66,13 +68,17 @@ export function getTravelTimeCost(fromId, toId) {
   const distance = getDistance(fromId, toId);
   let cost = Math.max(15, Math.round(distance * 3)); // 15-60 min aprox.
 
-  // Penalización por peligro
+  // Penalización por peligro base
   cost += (to.danger || 1) * 3;
 
   // Tipos difíciles
   if (to.type === 'dungeon') cost += 15;
   if (to.type === 'wild') cost += 5;
   if (to.type === 'instance') cost += 20;
+
+  // Multiplicador por estado de zona destino
+  const state = getZoneStateFor(toId);
+  cost = Math.round(cost * state.travelMult);
 
   return Math.min(cost, 300); // cap 5h
 }
@@ -102,12 +108,52 @@ export function initZoneStatus() {
       status[id] = {
         id,
         status: ZONE_STATUS.UNKNOWN,
+        state: getDefaultZoneState(),
         visits: 0,
         lastVisited: null,
         discoveredAt: null,
       };
+    } else if (!status[id].state) {
+      status[id].state = getDefaultZoneState();
     }
   }
+}
+
+/**
+ * Devuelve el estado de una zona.
+ * @param {string} zoneId
+ * @returns {object}
+ */
+export function getZoneStatusEntry(zoneId) {
+  initZoneStatus();
+  return G.worldState.zoneStatus[zoneId] || { state: getDefaultZoneState() };
+}
+
+/**
+ * Devuelve el estado activo de una zona.
+ * @param {string} zoneId
+ * @returns {object}
+ */
+export function getZoneStateFor(zoneId) {
+  const entry = getZoneStatusEntry(zoneId);
+  return getZoneState(entry.state) || getZoneState(getDefaultZoneState());
+}
+
+/**
+ * Cambia el estado de una zona.
+ * @param {string} zoneId
+ * @param {string} stateId
+ * @returns {{ok:boolean, reason?:string}}
+ */
+export function setZoneState(zoneId, stateId) {
+  const z = getZone(zoneId);
+  if (!z) return { ok: false, reason: 'Zona desconocida.' };
+  const state = getZoneState(stateId);
+  if (!state) return { ok: false, reason: 'Estado desconocido.' };
+
+  initZoneStatus();
+  G.worldState.zoneStatus[zoneId].state = stateId;
+  return { ok: true };
 }
 
 /**

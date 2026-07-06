@@ -847,3 +847,117 @@ export function getAllZoneIds() {
 export function getAllRegionIds() {
   return Object.keys(REGIONS);
 }
+
+/**
+ * Estados posibles de una zona y sus efectos en el mundo.
+ */
+export const ZONE_STATES = {
+  safe: {
+    id: 'safe',
+    label: 'Segura',
+    icon: '🛡️',
+    color: '#2ecc71',
+    travelMult: 1.0,
+    dangerBonus: 0,
+    priceMult: 1.0,
+    lootMult: 1.0,
+    resourceBonus: 0,
+    encounterChance: 0.0,
+    desc: 'La zona está tranquila. Viaje y comercio son normales.',
+  },
+  tense: {
+    id: 'tense',
+    label: 'Tensa',
+    icon: '⚠️',
+    color: '#f39c12',
+    travelMult: 1.15,
+    dangerBonus: 1,
+    priceMult: 1.2,
+    lootMult: 1.1,
+    resourceBonus: 0,
+    encounterChance: 0.15,
+    desc: 'Facciones en conflicto. Precios altos y encuentros más probables.',
+  },
+  dangerous: {
+    id: 'dangerous',
+    label: 'Peligrosa',
+    icon: '☠️',
+    color: '#c0392b',
+    travelMult: 1.3,
+    dangerBonus: 2,
+    priceMult: 1.0,
+    lootMult: 1.35,
+    resourceBonus: 1,
+    encounterChance: 0.35,
+    desc: 'Enemigos activos. Viaje arriesgado pero mejor botín y recursos.',
+  },
+  corrupted: {
+    id: 'corrupted',
+    label: 'Corrupta',
+    icon: '🔮',
+    color: '#9b59b6',
+    travelMult: 1.4,
+    dangerBonus: 2,
+    priceMult: 0.9,
+    lootMult: 1.5,
+    resourceBonus: 2,
+    encounterChance: 0.45,
+    desc: 'Corrupción mágica. Enemigos alterados y recursos especiales.',
+  },
+  prosperous: {
+    id: 'prosperous',
+    label: 'Próspera',
+    icon: '✨',
+    color: '#f1c40f',
+    travelMult: 0.9,
+    dangerBonus: -1,
+    priceMult: 0.85,
+    lootMult: 1.0,
+    resourceBonus: 1,
+    encounterChance: 0.0,
+    desc: 'Economía fuerte, mejores precios y más recursos.',
+  },
+  destroyed: {
+    id: 'destroyed',
+    label: 'Destruida',
+    icon: '💀',
+    color: '#2c3e50',
+    travelMult: 2.0,
+    dangerBonus: 3,
+    priceMult: 2.0,
+    lootMult: 0.5,
+    resourceBonus: 0,
+    encounterChance: 0.5,
+    desc: 'Devastada por un evento de escala. Viajar y comerciar es difícil.',
+  },
+  ruins: {
+    id: 'ruins',
+    label: 'Ruinas',
+    icon: '🏚️',
+    color: '#7f8c8d',
+    travelMult: 1.1,
+    dangerBonus: 1,
+    priceMult: 1.0,
+    lootMult: 1.25,
+    resourceBonus: 0,
+    encounterChance: 0.25,
+    desc: 'Restos antiguos con secretos, peligros y objetos de historia.',
+  },
+};
+
+/**
+ * Estado por defecto para nuevas zonas.
+ * @returns {string}
+ */
+export function getDefaultZoneState() {
+  return 'safe';
+}
+
+/**
+ * Devuelve la definición de un estado de zona.
+ * @param {string} stateId
+ * @returns {object|undefined}
+ */
+export function getZoneState(stateId) {
+  return ZONE_STATES[stateId];
+}

@@ -12,6 +12,9 @@ import {
   getVisitedZoneIds,
   setStartZoneForCurrentStory,
   initZoneStatus,
+  getZoneStatusEntry,
+  getZoneStateFor,
+  setZoneState,
 } from '../controllers/mapController.js';
 import { buildMapSVG, showMapZoneDetail as renderShowMapZoneDetail, renderZoneInfo } from '../ui/mapRenderer.js';
 
@@ -114,4 +117,7 @@ export {
   getVisitedZoneIds,
   setStartZoneForCurrentStory,
   getZone,
+  getZoneStatusEntry,
+  getZoneStateFor,
+  setZoneState,
 };

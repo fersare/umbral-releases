@@ -13,6 +13,7 @@
 //   3 — housing expandido: rentedProperties, rentedOutProperties,
 //       upgradesByProperty, lastRentCollection, totalRentEarned, totalInvested
 //   4 — forja: estado de recetas conocidas, contador de crafts y mejor calidad
+//   5 — estados de zona: worldState.zoneStatus[*].state
 // ═══════════════════════════════════════════════════════════
 
 import { STATE_SCHEMA_VERSION } from '../state.js';
@@ -326,10 +327,45 @@ function migrateV3ToV4(data) {
   return data;
 }
 
+/**
+ * Migración v4 → v5.
+ * Añade el campo state a cada entrada de worldState.zoneStatus.
+ */
+function migrateV4ToV5(data) {
+  if (!data || typeof data !== 'object') {
+    throw new Error('Guardado inválido: no es un objeto');
+  }
+
+  const G = data.G || {};
+
+  G.meta = {
+    ...G.meta,
+    schemaVersion: 5,
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (!G.worldState || typeof G.worldState !== 'object') {
+    G.worldState = {};
+  }
+  if (!G.worldState.zoneStatus || typeof G.worldState.zoneStatus !== 'object') {
+    G.worldState.zoneStatus = {};
+  }
+
+  for (const [zoneId, entry] of Object.entries(G.worldState.zoneStatus)) {
+    if (!entry.state) {
+      entry.state = 'safe';
+    }
+  }
+
+  data.G = G;
+  return data;
+}
+
 const MIGRATIONS = {
   1: migrateV1ToV2,
   2: migrateV2ToV3,
   3: migrateV3ToV4,
+  4: migrateV4ToV5,
 };
 
 /**

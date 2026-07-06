@@ -14,6 +14,7 @@ import {
   canTravelTo,
   getTravelTimeCost,
   initZoneStatus,
+  getZoneStateFor,
   ZONE_STATUS,
 } from '../controllers/mapController.js';
 
@@ -90,13 +91,16 @@ function renderZoneNode(z, entry, isFull, events) {
   const zStatus = entry?.status ?? ZONE_STATUS.UNKNOWN;
   const discovered = zStatus !== ZONE_STATUS.UNKNOWN;
   const isCurrent = G.currentZone === z.id;
+  const state = getZoneStateFor(z.id);
+  const hasState = state.id !== 'safe';
 
   const opacity = isFull ? (discovered ? 1 : 0.25) : (discovered ? 1 : 0);
   if (opacity <= 0) return '';
 
   const r = isCurrent ? 3.2 : discovered ? 2.2 : 1.5;
-  const fill = isCurrent ? z.color : discovered ? z.color + 'cc' : '#1e1428';
-  const stroke = isCurrent ? '#ffffff' : discovered ? z.color : '#3a2a4a';
+  const baseFill = isCurrent ? z.color : discovered ? z.color + 'cc' : '#1e1428';
+  const fill = hasState ? state.color : baseFill;
+  const stroke = isCurrent ? '#ffffff' : discovered ? (hasState ? state.color : z.color) : '#3a2a4a';
   const strokeWidth = isCurrent ? '0.6' : '0.3';
 
   const hasEvents = events && events.length > 0;
@@ -116,6 +120,12 @@ function renderZoneNode(z, entry, isFull, events) {
       stroke="${z.color}" stroke-width="0.4" opacity="0.4"/>`;
   }
 
+  // Estado de zona: anillo exterior
+  if (hasState && discovered) {
+    svg += `<circle cx="${z.x}" cy="${z.y}" r="${r + 1.2}" fill="none"
+      stroke="${state.color}" stroke-width="0.5" opacity="0.7"/>`;
+  }
+
   if (hasEvents && discovered) {
     svg += `<circle cx="${z.x + r + 0.8}" cy="${z.y - r - 0.8}" r="1.2"
       fill="#ff88aa" stroke="none" opacity="0.9"/>`;
@@ -131,6 +141,13 @@ function renderZoneNode(z, entry, isFull, events) {
       text-anchor="middle"
       style="font-size:${textSize}px;fill:${textFill};font-family:Lora,serif"
     >${z.icon ? z.icon + ' ' : ''}${zoneLabel}</text>`;
+    // Icono de estado pequeño
+    if (hasState) {
+      svg += `<text x="${z.x}" y="${z.y - r - 1.5}"
+        text-anchor="middle"
+        style="font-size:2.2px;fill:${state.color};font-family:Segoe UI Emoji,sans-serif"
+      >${state.icon}</text>`;
+    }
   } else {
     svg += `<text x="${z.x}" y="${z.y + r + 3.5}"
       text-anchor="middle"
@@ -174,6 +191,7 @@ export function renderZoneInfo(zoneId, options = {}) {
   if (!z) return '';
 
   initZoneStatus();
+  const state = getZoneStateFor(zoneId);
   const isCurrent = G.currentZone === zoneId;
   const entry = G.worldState.zoneStatus[zoneId];
   const visitCount = entry?.visits || 0;
@@ -193,6 +211,15 @@ export function renderZoneInfo(zoneId, options = {}) {
        </button>`
     : '';
 
+  const stateInfo = state.id !== 'safe'
+    ? `<div style="font-size:0.55rem;color:${state.color};margin-top:4px">
+        ${state.icon} ${state.label}: ${state.desc}
+       </div>
+       <div style="font-size:0.5rem;color:rgba(180,160,200,0.6);margin-top:2px">
+         Viaje ×${state.travelMult.toFixed(1)} · Precios ×${state.priceMult.toFixed(2)} · Botín ×${state.lootMult.toFixed(2)}
+       </div>`
+    : '';
+
   return `
     <div style="font-size:0.9rem;color:${z.color};margin-bottom:4px">${z.icon || '📍'} ${z.name}</div>
     ${isCurrent ? '<div style="font-size:0.55rem;color:#ffd700;margin-bottom:6px">◉ Ubicación actual</div>' : ''}
@@ -201,6 +228,7 @@ export function renderZoneInfo(zoneId, options = {}) {
       Peligro: ${'★'.repeat(z.danger || 1)}${'☆'.repeat(Math.max(0, 10 - (z.danger || 1)))}
       ${visitCount > 0 ? ` · Visitada ${visitCount} veces` : ''}
     </div>
+    ${stateInfo}
     ${anchorHTML}
     ${travelHTML}
   `;

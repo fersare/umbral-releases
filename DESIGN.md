@@ -363,6 +363,22 @@ El modo libre no puede ser "escribir cazar y ya". Cada actividad debe tener un *
 | `src/controllers/forgeController.js` | Creación, mejora y reparación de equipo a partir de materiales. |
 | `src/app.js` | Integra las actividades en el modo libre y muestra tarjetas según el tipo de zona. |
 
+#### Estados de zona implementados
+
+Cada zona tiene un estado (`worldState.zoneStatus[*].state`) que afecta viaje, combate, comercio y recolección:
+
+| Estado | Efectos |
+|---|---|
+| `safe` | Normal. |
+| `tense` | Viaje +15%, precios +20%, peligro +1, encuentros +15%. |
+| `dangerous` | Viaje +30%, peligro +2, botín +35%, recursos +1, encuentros +35%. |
+| `corrupted` | Viaje +40%, peligro +2, botín +50%, recursos +2, encuentros +45%. |
+| `prosperous` | Viaje -10%, precios -15%, peligro -1, recursos +1. |
+| `destroyed` | Viaje ×2, precios ×2, peligro +3, botín -50%. |
+| `ruins` | Botín +25%, peligro +1, encuentros +25%. |
+
+Los estados se visualizan en el mapa con color e icono, y se aplican automáticamente en viajes, caza, recolección, comercio y exploración. |
+
 #### Diseño de cada actividad
 
 ##### Cazar

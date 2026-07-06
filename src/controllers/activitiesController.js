@@ -15,7 +15,7 @@
 
 import { G, getDay } from '../state.js';
 import { advanceMinutes } from '../systems/time.js';
-import { getZone, RESOURCES } from '../data/worldMap.js';
+import { getZone, RESOURCES, getZoneStateFor } from '../data/worldMap.js';
 import {
   ACTIVITY_TYPES,
   HUNT_BEASTS,
@@ -149,7 +149,8 @@ export function doActivity(activityId, zoneId) {
 }
 
 function doHunt(zone) {
-  const danger = zone.danger || 1;
+  const state = getZoneStateFor(zone.id);
+  const danger = Math.max(1, Math.min(10, (zone.danger || 1) + state.dangerBonus));
   let tier = 'low';
   if (danger >= 7) tier = 'high';
   else if (danger >= 4) tier = 'mid';
@@ -157,7 +158,7 @@ function doHunt(zone) {
   const beasts = HUNT_BEASTS[tier];
   const beast = beasts[Math.floor(Math.random() * beasts.length)];
 
-  const scale = 0.8 + (danger / 10) * 0.6;
+  const scale = 0.8 + (danger / 10) * 0.6 * state.lootMult;
   const enemyData = {
     enemyName: beast.name,
     enemyTitle: beast.title,
@@ -176,6 +177,7 @@ function doHunt(zone) {
 }
 
 function doGather(zone) {
+  const state = getZoneStateFor(zone.id);
   const resources = zone.resources || [];
   if (resources.length === 0) {
     return { type: 'nothing', message: 'No encontraste nada útil en esta zona.' };
@@ -184,7 +186,8 @@ function doGather(zone) {
   const resourceId = resources[Math.floor(Math.random() * resources.length)];
   const table = GATHER_TABLES[resourceId] || GATHER_TABLES.default;
   const entry = table[Math.floor(Math.random() * table.length)];
-  const qty = roll(entry.qty[0], entry.qty[1]);
+  let qty = roll(entry.qty[0], entry.qty[1]) + state.resourceBonus;
+  qty = Math.max(1, qty);
 
   const item = {
     id: entry.id,
@@ -197,15 +200,16 @@ function doGather(zone) {
   return {
     type: 'items',
     items: [item],
-    message: `Recolectaste ${qty}× ${entry.icon} ${entry.name}.`,
+    message: `Recolectaste ${qty}× ${entry.icon} ${entry.name}${state.resourceBonus > 0 ? ' (abundancia por estado de zona)' : ''}.`,
   };
 }
 
 function doExploreRuins(zone) {
+  const state = getZoneStateFor(zone.id);
   const event = pickWeighted(RUIN_EVENTS);
 
   if (event.type === 'loot') {
-    const gold = roll(event.gold[0], event.gold[1]) + (zone.danger || 1) * 3;
+    const gold = Math.round((roll(event.gold[0], event.gold[1]) + (zone.danger || 1) * 3) * state.lootMult);
     G.gold += gold;
     return { type: 'gold', amount: gold, message: `${event.desc} Ganaste ${gold}g.` };
   }
@@ -225,35 +229,36 @@ function doExploreRuins(zone) {
   }
 
   if (event.type === 'combat') {
-    return doHunt({ ...zone, danger: (zone.danger || 1) + event.dangerBonus });
+    return doHunt({ ...zone, danger: Math.min(10, (zone.danger || 1) + event.dangerBonus + state.dangerBonus) });
   }
 
   return { type: 'nothing', message: 'Las ruinas guardan silencio.' };
 }
 
 function doGuard(zone) {
+  const state = getZoneStateFor(zone.id);
   const event = pickWeighted(GUARD_EVENTS);
 
   if (event.type === 'quiet') {
-    const gold = roll(event.gold[0], event.gold[1]);
+    const gold = Math.round(roll(event.gold[0], event.gold[1]) * state.lootMult);
     G.gold += gold;
     return { type: 'gold', amount: gold, message: `${event.desc} Cobraste ${gold}g por tu turno.` };
   }
 
   if (event.type === 'help') {
-    const gold = roll(event.gold[0], event.gold[1]);
+    const gold = Math.round(roll(event.gold[0], event.gold[1]) * state.lootMult);
     G.gold += gold;
     return { type: 'reputation', amount: gold, reputation: event.reputation, message: `${event.desc} +${gold}g, reputación +${event.reputation}.` };
   }
 
   if (event.type === 'thief') {
-    const gold = roll(event.gold[0], event.gold[1]);
+    const gold = Math.round(roll(event.gold[0], event.gold[1]) * state.lootMult);
     G.gold += gold;
     return { type: 'gold', amount: gold, message: `${event.desc} Recompensa: ${gold}g.` };
   }
 
   if (event.type === 'brawl') {
-    return doHunt({ ...zone, danger: Math.min(10, (zone.danger || 1) + 1) });
+    return doHunt({ ...zone, danger: Math.min(10, (zone.danger || 1) + 1 + state.dangerBonus) });
   }
 
   return { type: 'nothing', message: 'La guardia termina sin novedad.' };
@@ -298,15 +303,16 @@ function doTalk(zone) {
 }
 
 function doTrade(zone) {
+  const state = getZoneStateFor(zone.id);
   // Precio dinámico simple: 0.8–1.2 según peligro de zona.
   const priceMult = 0.8 + Math.random() * 0.4;
   const prosperity = zone.type === 'city' ? 1.1 : 1.0;
-  const mult = priceMult * prosperity;
+  const mult = priceMult * prosperity * state.priceMult;
 
   return {
     type: 'trade',
     priceMultiplier: mult,
-    message: `Mercado en ${zone.name}: precios al ${Math.round(mult * 100)}%.`,
+    message: `Mercado en ${zone.name}: precios al ${Math.round(mult * 100)}% (${state.label}).`,
   };
 }
 

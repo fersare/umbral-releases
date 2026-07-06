@@ -14,7 +14,7 @@
 
 // Versión del esquema de estado. Se incrementa cuando cambia la
 // estructura de G de forma incompatible con guardados anteriores.
-export const STATE_SCHEMA_VERSION = 4;
+export const STATE_SCHEMA_VERSION = 5;
 
 // ═══════════════════════════════════════════════════════════
 // CONSTRUCTOR DE ESTADO POR DEFECTO
