@@ -292,6 +292,32 @@ export const AI_RESPONSE_SCHEMA = {
   revelation: { type: ['string', 'null'] },
   whisper: { type: ['string', 'null'] },
 
+  // ── MEMORIA DEL MUNDO ──
+  worldMemory: {
+    type: ['array', 'null'],
+    items: {
+      type: 'object',
+      properties: {
+        type: {
+          type: 'string',
+          enum: ['npc_dead', 'zone_destroyed', 'faction_risen', 'faction_fallen', 'story_completed', 'key_choice'],
+          required: true,
+        },
+        npcName: { type: ['string', 'null'] },
+        zoneId: { type: ['string', 'null'] },
+        factionId: { type: ['string', 'null'] },
+        storyId: { type: ['string', 'null'] },
+        ending: { type: ['string', 'null'] },
+        reason: { type: ['string', 'null'] },
+        id: { type: ['string', 'null'] },
+        text: { type: ['string', 'null'] },
+        category: { type: ['string', 'null'] },
+        global: { type: 'boolean' },
+      },
+      requiredProps: ['type'],
+    },
+  },
+
   // ── DIARIO ──
   journalEntry: { type: ['string', 'null'] },
 };

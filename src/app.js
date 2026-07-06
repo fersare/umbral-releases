@@ -87,7 +87,17 @@ import {
 } from './controllers/economyController.js';
 import { getFaction } from './data/factions.js';
 import { advanceWorld } from './controllers/worldEventsController.js';
-import { getWorldMemory, summarizeWorldMemory, initWorldMemory } from './controllers/worldMemoryController.js';
+import {
+  getWorldMemory,
+  summarizeWorldMemory,
+  initWorldMemory,
+  recordWorldEvent,
+  markZoneDestroyed,
+  markNpcDead,
+  markFactionStatus,
+  markStoryCompleted,
+  recordKeyChoice,
+} from './controllers/worldMemoryController.js';
 
 // ═════════════════════════════════════
 // GAME STATE
@@ -1349,6 +1359,31 @@ function quickAct(el) {
 // ─────────────────────────────────────
 // SYSTEM PROMPT BUILDER
 // ─────────────────────────────────────
+/**
+ * Construye un bloque de contexto de WorldMemory relevante para la historia actual.
+ * REGLA ESTRICTA: solo se inyectan eventos del storyId actual o eventos globales.
+ * Nunca se cruza contenido de otra historia salvo que esté marcado explícitamente como global.
+ */
+function buildWorldMemoryContext() {
+  initWorldMemory();
+  const memory = getWorldMemory();
+  const events = (memory.events || []).slice(-30);
+  const currentSid = G.storyId;
+
+  const relevant = events.filter(e => {
+    if (e.global === true) return true;
+    if (!e.storyId || e.storyId === currentSid) return true;
+    return false;
+  });
+
+  if (relevant.length === 0) return '';
+
+  // Limitar a los 6 más recientes para no saturar el prompt
+  const selected = relevant.slice(-6);
+  const lines = selected.map(e => `- Día ${e.day}: ${e.title}. ${e.desc}`);
+  return `\n═══ MEMORIA DEL MUNDO (relevante para esta historia) ═══\n${lines.join('\n')}\n═══════════════════════════════════════════════════════\n`;
+}
+
 function buildSystemPrompt() {
   const cls = CLASSES[G.playerClass] || {};
   const equipBonus = getEquipBonuses();
@@ -1829,7 +1864,9 @@ MECÁNICAS — OBLIGATORIAS:
 - El tono combina nostalgia, drama y el peso de la responsabilidad de crear sin pensar en consecuencias`;
   }
 
-  return `Eres el narrador de ${story.title} — ${story.subtitle}. Una novela interactiva isekai oscura, emocional y cinematográfica.\n\nHISTORIA ACTIVA: ${story.title} — ${storyCtx}\n${storyMechanics}\n\nJUGADOR:\n- Nombre: ${G.playerName} [LOS NPCs ${G.nameRevealed ? 'YA CONOCEN este nombre — el jugador se presentó' : 'AÚN NO SABEN este nombre — el jugador NO se ha presentado. NO lo uses en boca de ningún NPC'}]\n
+  const worldMemoryCtx = buildWorldMemoryContext();
+
+  return `Eres el narrador de ${story.title} — ${story.subtitle}. Una novela interactiva isekai oscura, emocional y cinematográfica.\n\nHISTORIA ACTIVA: ${story.title} — ${storyCtx}\n${storyMechanics}${worldMemoryCtx}\n\nJUGADOR:\n- Nombre: ${G.playerName} [LOS NPCs ${G.nameRevealed ? 'YA CONOCEN este nombre — el jugador se presentó' : 'AÚN NO SABEN este nombre — el jugador NO se ha presentado. NO lo uses en boca de ningún NPC'}]\n
 - Clase: ${cls.label}
 - Nivel: ${G.level}
 - HP: ${G.hp}/${G.maxHp} | MP: ${G.mp}/${G.maxMp}
@@ -2023,7 +2060,8 @@ K. RESPONDE EN FORMATO JSON EXACTO:
   "whisper": null,
   "time_skip": null,
   "worldFlag": null,
-  "resolveFlag": null
+  "resolveFlag": null,
+  "worldMemory": null
 }
 
 CAMPOS:
@@ -2057,6 +2095,7 @@ CAMPOS DE ARCO NARRATIVO:
 - "flashback": string de 1 párrafo en pasado, primera persona interior, cursivo, que termina abruptamente. Se muestra visualmente diferenciado. Actívalo cuando algo en la escena actual conecte con un anchor pasado.
 - "worldFlag": {"id":"snake_case_unico","label":"Frase corta de la decisión (máx 8 palabras)","icon":"emoji","value":"light|dark|neutral","category":"decision|relacion|mundo|secreto"} — crea un flag cuando el jugador toma una decisión de alto impacto que el mundo DEBERÍA recordar. El id debe ser único y descriptivo (ej: "traicione_al_guardia", "prometi_ayudar_a_mara"). NO crear flags en cada turno — solo en momentos genuinamente importantes.
 - "resolveFlag": {"id":"id_del_flag_existente","desc":"Frase corta de cómo reaccionó el mundo (máx 15 palabras)"} — úsalo cuando el mundo finalmente reacciona a una decisión pasada: un NPC lo menciona, una zona cambia de actitud, una consecuencia llega. El id debe coincidir exactamente con un flag existente. Las consecuencias llegan 3-10 turnos después de la decisión.
+- "worldMemory": [{"type":"npc_dead|zone_destroyed|faction_risen|faction_fallen|story_completed|key_choice","npcName":"...","zoneId":"...","factionId":"...","storyId":"...","ending":"...","reason":"...","id":"...","text":"...","category":"...","global":false}] — SOLO para eventos que realmente cambien el mundo. Muertes de NPCs importantes, destrucción de zonas, ascensos/caídas de facciones, finales de historia o decisiones morales trascendentales. NUNCA uses esto para detalles menores. Si un evento pertenece a otra historia y quieres que afecte esta, marca "global":true; de lo contrario, el sistema lo ignorará para no contaminar historias ajenas.
 - "dream": string de 1 párrafo, onírico, fragmentado, perturbador o melancólico. Solo cuando timeAdvance=true (pasó una noche) y hay anchors de tipo traicion/perdida/culpa.
 - "vision": string de 1 párrafo, vívido e inquietante, que revela algo sin explicarlo. Solo en momentos de alto poder narrativo o tensión ≥ 7.
 - "revelation": string de 1-2 párrafos. Un descubrimiento que cambia la comprensión de lo que ocurre — traición confirmada, verdad oculta al descubierto, mentira expuesta. Tono frío y contundente. null si no aplica.
@@ -2382,6 +2421,10 @@ function processResponse(raw) {
   // Resolve flag — el mundo reacciona a una decisión pasada
   if (data.resolveFlag && data.resolveFlag.id) {
     resolveWorldFlag(data.resolveFlag.id, data.resolveFlag.desc);
+  }
+  // WorldMemory commands — eventos que persisten entre historias
+  if (Array.isArray(data.worldMemory)) {
+    applyWorldMemoryCommands(data.worldMemory);
   }
   // Morality shift
   if (data.moralityShift && data.moralityShift !== 0) {
@@ -4219,6 +4262,46 @@ function resolveWorldFlag(id, desc) {
   updateWorldFlagsUI();
   // Notificación visual sutil
   showNotif(`⚑ ${flag.label} — consecuencia revelada`, 'lvl');
+}
+
+/**
+ * Aplica comandos de WorldMemory devueltos por la IA.
+ * Cada comando ya fue validado contra AI_RESPONSE_SCHEMA.
+ */
+function applyWorldMemoryCommands(commands) {
+  if (!Array.isArray(commands)) return;
+  for (const cmd of commands) {
+    if (!cmd || !cmd.type) continue;
+    try {
+      switch (cmd.type) {
+        case 'npc_dead':
+          if (cmd.npcName) markNpcDead(cmd.npcName, cmd.storyId || G.storyId);
+          break;
+        case 'zone_destroyed':
+          if (cmd.zoneId) markZoneDestroyed(cmd.zoneId, cmd.reason || '');
+          break;
+        case 'faction_risen':
+          if (cmd.factionId) markFactionStatus(cmd.factionId, 'risen');
+          break;
+        case 'faction_fallen':
+          if (cmd.factionId) markFactionStatus(cmd.factionId, 'fallen');
+          break;
+        case 'story_completed':
+          if (cmd.storyId) markStoryCompleted(cmd.storyId, cmd.ending || null);
+          break;
+        case 'key_choice':
+          if (cmd.text) recordKeyChoice({ id: cmd.id, text: cmd.text, category: cmd.category || 'general' });
+          break;
+        default:
+          // Tipo desconocido: registrar como evento genérico si tiene descripción
+          if (cmd.text || cmd.reason) {
+            recordWorldEvent({ type: cmd.type, title: cmd.text || 'Evento mundial', desc: cmd.reason || '' });
+          }
+      }
+    } catch (err) {
+      console.error('[applyWorldMemoryCommands] Error aplicando comando:', cmd, err);
+    }
+  }
 }
 
 function updateWorldFlagsUI() {

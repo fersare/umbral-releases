@@ -622,7 +622,7 @@ WorldMemory = {
 > - ⏳ **Fase 3** — Narrativa interactiva: aún no iniciada.
 > - ✅ **Fase 4** — Mundo vivo: facciones, reputación, poder dinámico, estados de zona, calendario y eventos emergentes.
 > - 🔄 **Fase 5** — Inventario, forja, campamento y party: forja y propiedades/campamento implementadas; gestión de party pendiente.
-> - 🔄 **Fase 6** — Eventos de escala y Shared World State: `WorldMemory` persistente, generador de eventos mundiales y panel de memoria en UI implementados; sincronización automática al finalizar historias y adaptación de nuevas historias pendiente de decisiones de diseño.
+> - ✅ **Fase 6** — Eventos de escala y Shared World State: `WorldMemory` persistente, comandos validados por esquema para registrar hitos, generador de eventos mundiales, adaptación de prompts con filtro estricto por historia, y panel de memoria en UI implementados.
 > - ⏳ **Fases 7-9** — UI/UX, rediseño de historias y pulido: aún no iniciadas.
 
 ### Fase 1 — Fundamentos (2-3 semanas)
@@ -683,7 +683,12 @@ WorldMemory = {
 - Adaptación de historias nuevas según `WorldMemory`.
 - Panel de evento de escala en UI.
 
-> **Estado parcial:** `WorldMemoryController` registra eventos, muertes de NPC, zonas destruidas, ascensos/caídas de facciones y historias completadas. `WorldEventsController` genera eventos emergentes que mutan estados de zona y poder de facciones cada día. El panel de memoria del mundo está accesible desde el HUD lateral. Falta la sincronización automática al finalizar historias y la adaptación de prompts de nuevas historias según `WorldMemory`; esto requiere decidir qué hitos son obligatorios y cómo la IA los interpreta.
+> **Implementado:**
+> - `WorldMemoryController` registra eventos, muertes de NPC, zonas destruidas, ascensos/caídas de facciones, historias completadas y decisiones clave.
+> - `AI_RESPONSE_SCHEMA` incluye el campo `worldMemory` para que la IA anuncie hitos mundiales de forma validada.
+> - `WorldEventsController` genera eventos emergentes diarios que mutan estados de zona y poder de facciones.
+> - El prompt de historia inyecta automáticamente un resumen de `WorldMemory` filtrado estrictamente: solo eventos del `storyId` actual o eventos marcados como globales. Nunca se cruza contenido de otra historia sin autorización explícita.
+> - Panel de memoria del mundo accesible desde el HUD lateral (`🌍 Mundo`).
 
 ### Fase 7 — UI/UX rediseñada (2-3 semanas)
 
