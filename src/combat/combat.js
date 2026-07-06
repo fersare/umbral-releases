@@ -15,7 +15,7 @@ import {
 } from '../ui/combatUI.js';
 import { applyEquipEffects, getEquipBonuses, getEquipEffects } from '../systems/equipment.js';
 import { addToBestiary } from '../systems/progression.js';
-import { getActiveAllies } from '../systems/party.js';
+import { getActiveAllies } from '../controllers/partyController.js';
 import { renderMiniMap } from '../systems/world.js';
 import { reportKill } from '../controllers/questController.js';
 import {

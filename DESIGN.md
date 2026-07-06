@@ -617,7 +617,7 @@ WorldMemory = {
 ## 5. Roadmap de desarrollo
 
 > **Estado actual del rediseño (v2.0.0):**
-> - ✅ **Fase 1** — Fundamentos avanzados: estado global v7, migraciones, `NarrativeController`, validación de esquemas JSON para IA.
+> - ✅ **Fase 1** — Fundamentos completos: estado global v7, migraciones, controladores especializados (`NarrativeController`, `CombatController`, `PartyController`, `World*` controllers), validación de esquemas JSON para IA y sistema de skill checks con dados.
 > - ⏳ **Fase 2** — Combate reinventado: aún no iniciada.
 > - ⏳ **Fase 3** — Narrativa interactiva: aún no iniciada.
 > - ✅ **Fase 4** — Mundo vivo: facciones, reputación, poder dinámico, estados de zona, calendario y eventos emergentes.
@@ -628,15 +628,17 @@ WorldMemory = {
 ### Fase 1 — Fundamentos (2-3 semanas)
 
 - Reducir y modular `app.js` en controladores especializados:
-  - `NarrativeController`: prompts y parseo.
-  - `CombatController`: lógica de combate.
-  - `WorldController`: tiempo, zonas, facciones, eventos.
-  - `UIController`: actualización de vistas.
-  - `InventoryController`: gestión de objetos.
-  - `PartyController`: aliados, lealtad, conversaciones.
+  - `NarrativeController`: prompts (`buildSystemPrompt`) y parseo.
+  - `CombatController`: fachada de coordinación del sistema de combate.
+  - `WorldController`: tiempo, zonas, facciones, eventos (cubierto por `mapController`, `economyController`, `worldEventsController`, `worldMemoryController`).
+  - `PartyController`: NPCs, romance, familia y aliados activos.
+  - `UIController`: actualización de vistas (parcial — paneles específicos siguen en `app.js` y se completarán en Fase 7).
+  - `InventoryController`: gestión de objetos (parcial — helpers de equipo en `systems/equipment.js`; UI de inventario en `app.js` hasta Fase 7).
 - Implementar validación de esquema JSON para comandos de la IA.
-- Sistema de skill checks visibles con dados.
+- Sistema de skill checks visibles con dados (`systems/skillChecks.js`).
 - Definir nuevas estructuras de estado (`inventory`, `party`, `camp`, `quests`, `time`, `worldState`).
+
+> **Implementado:** Los controladores obligatorios para narrativa, combate, mundo y party están extraídos. `app.js` sigue coordinando UI general e interacciones con el DOM; los paneles específicos de inventario y UI general se refactorizarán en Fase 7.
 
 ### Fase 2 — Combate reinventado (2 semanas)
 
