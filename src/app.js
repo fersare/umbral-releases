@@ -50,6 +50,12 @@ import {
   getPropertiesInZone,
   getHousingSummary,
 } from './controllers/housingController.js';
+import {
+  initActivityState,
+  canDoActivity,
+  doActivity as doActivitySystem,
+  getActivitySummary,
+} from './controllers/activitiesController.js';
 
 // ═════════════════════════════════════
 // GAME STATE
@@ -4041,6 +4047,31 @@ function checkFreeMode() {
   return false;
 }
 
+/**
+ * Muestra u oculta tarjetas de actividad según el tipo de zona actual.
+ */
+function updateActivityCardsVisibility() {
+  const zone = ZONES[G.currentZone] || getActiveZones()[G.currentZone];
+  const type = zone?.type || 'wild';
+
+  const contextual = {
+    hunt: ['wild', 'dungeon', 'resource'],
+    gather: ['wild', 'resource', 'ruins'],
+    guard: ['city', 'hub'],
+    talk: ['city', 'hub', 'wild'],
+    trade: ['city', 'hub', 'market'],
+    investigate: ['city', 'hub', 'wild', 'dungeon', 'ruins'],
+    explore_ruins: ['dungeon', 'ruins'],
+  };
+
+  for (const [id, allowed] of Object.entries(contextual)) {
+    const card = document.getElementById(`act-${id}`);
+    if (!card) continue;
+    const check = canDoActivity(id, G.currentZone);
+    card.style.display = (allowed.includes(type) && check.ok) ? '' : 'none';
+  }
+}
+
 function triggerFreeMode() {
   if (G.inCombat || G.inFreeMode || G.isLoading) return;
   G.inFreeMode = true;
@@ -4051,6 +4082,10 @@ function triggerFreeMode() {
   document.querySelectorAll('.activity-card').forEach(c => c.classList.remove('used'));
   document.querySelectorAll('.activity-result').forEach(r => r.textContent = '');
   document.getElementById('free-mode-log').innerHTML = '';
+
+  // Inicializar estado de actividades y mostrar tarjetas contextuales
+  initActivityState();
+  updateActivityCardsVisibility();
 
   // ── Context: zona + hora + clima ──
   const zone = ZONES[G.currentZone] || getActiveZones()[G.currentZone];
@@ -4201,6 +4236,93 @@ function logFreeMode(text) {
   log.style.display = 'block';
 }
 
+/**
+ * Aplica el resultado devuelto por ActivitiesController.
+ * @param {object} result
+ * @returns {{text:string}}
+ */
+function handleActivityResult(result) {
+  switch (result.type) {
+    case 'combat': {
+      logFreeMode(`⚔️ ${result.message}`);
+      endFreeMode();
+      startCombat(result.enemyData);
+      return { text: '¡Combate!' };
+    }
+    case 'items': {
+      const names = result.items.map(i => `${i.icon || '📦'} ${i.name}${i.qty > 1 ? ' ×' + i.qty : ''}`).join(', ');
+      logFreeMode(`🎒 ${result.message}`);
+      Music.sfx('item');
+      return { text: names };
+    }
+    case 'gold': {
+      logFreeMode(`💰 ${result.message}`);
+      Music.sfx('item');
+      return { text: `+${result.amount} oro` };
+    }
+    case 'stats': {
+      const labels = { str: 'Fuerza', mag: 'Magia', agi: 'Agilidad', vit: 'Vitalidad' };
+      const entries = Object.entries(result.stats).map(([k, v]) => `${labels[k] || k} +${v}`).join(', ');
+      logFreeMode(`⚔️ ${result.message}`);
+      Music.sfx('levelup'); flash('gold');
+      return { text: entries };
+    }
+    case 'clue': {
+      logFreeMode(`🔍 ${result.message}`);
+      return { text: 'Pista encontrada' };
+    }
+    case 'rumor': {
+      logFreeMode(`🗣️ ${result.message}`);
+      return { text: 'Rumor escuchado' };
+    }
+    case 'affinity': {
+      // Aplicar a un NPC aleatorio de la zona si existe
+      const zoneNpcs = (G.npcs || []).filter(n => n.location === G.currentZone || !n.location);
+      if (zoneNpcs.length > 0) {
+        const npc = zoneNpcs[Math.floor(Math.random() * zoneNpcs.length)];
+        npc.affinity = Math.min(100, (npc.affinity || 0) + result.amount);
+        logFreeMode(`🗣️ ${result.message} (${npc.name} +${result.amount})`);
+      } else {
+        logFreeMode(`🗣️ ${result.message}`);
+      }
+      return { text: `Afinidad +${result.amount}` };
+    }
+    case 'quest_hint': {
+      logFreeMode(`📜 ${result.message}`);
+      return { text: 'Pista de misión' };
+    }
+    case 'trade': {
+      logFreeMode(`⚖️ ${result.message}`);
+      return { text: `${Math.round(result.priceMultiplier * 100)}% precios` };
+    }
+    case 'damage': {
+      logFreeMode(`💔 ${result.message}`);
+      return { text: `-${result.amount} HP` };
+    }
+    case 'meditate': {
+      logFreeMode(`🧘 ${result.message}`);
+      Music.sfx('magic');
+      return { text: `+${result.xp} XP, MP máx +${result.maxMp}` };
+    }
+    case 'reputation': {
+      logFreeMode(`🛡️ ${result.message}`);
+      return { text: `+${result.amount} oro, rep +${result.reputation}` };
+    }
+    case 'nothing':
+    default: {
+      logFreeMode(result.message || 'La actividad no produjo resultados.');
+      return { text: 'Sin novedad' };
+    }
+  }
+}
+
+function updateFMBars() {
+  document.getElementById('fm-hp-bar').style.width = `${(G.hp / G.maxHp) * 100}%`;
+  document.getElementById('fm-hp-val').textContent = `${G.hp}/${G.maxHp}`;
+  document.getElementById('fm-mp-bar').style.width = `${(G.mp / G.maxMp) * 100}%`;
+  document.getElementById('fm-mp-val').textContent = `${G.mp}/${G.maxMp}`;
+}
+
 function doActivity(type) {
   // For zone_special, redirect to the actual zone activity id
   if (type === 'zone_special') {
@@ -4226,21 +4348,35 @@ function _doActivityCore(cardId, actType) {
   const resultEl = document.getElementById('result-' + cardId);
   let resultText = '';
 
-  switch(actType) {
-    case 'train': {
-      const stats = ['str','mag','agi','vit'];
-      const labels = {str:'Fuerza',mag:'Magia',agi:'Agilidad',vit:'Vitalidad'};
-      // Weight toward player's class main stat
-      const classBias = {guerrero:'str',mago:'mag',cazador:'agi',sanador:'vit'};
-      const mainStat = classBias[G.playerClass];
-      const picked = Math.random() < 0.45 ? mainStat : stats[Math.floor(Math.random() * stats.length)];
-      const gain = roll(1, 3);
-      G[picked] += gain;
-      resultText = `+${gain} ${labels[picked]}`;
-      logFreeMode(`⚔️ Entrenamiento intenso: ${labels[picked]} +${gain}`);
-      Music.sfx('levelup'); flash('gold');
-      break;
+  // ── Actividades con sistema real en ActivitiesController ──
+  const delegatedActivities = new Set([
+    'train', 'meditate', 'hunt', 'gather', 'explore_ruins',
+    'guard', 'talk', 'trade', 'investigate'
+  ]);
+  if (delegatedActivities.has(actType)) {
+    const result = doActivitySystem(actType, G.currentZone);
+    if (result.type === 'error') {
+      resultText = result.reason || 'No disponible';
+      logFreeMode(`⚠ ${resultText}`);
+      card.classList.remove('used');
+      G.freeModeActionsLeft++;
+      updateFreeActionsDisplay();
+    } else {
+      const handled = handleActivityResult(result);
+      resultText = handled.text;
     }
+
+    if (resultEl) resultEl.textContent = resultText;
+    updateFMBars();
+    updateUI();
+    if (G.freeModeActionsLeft <= 0) {
+      document.getElementById('free-actions-left').textContent = '¡Sin acciones! Continúa la historia';
+      document.getElementById('free-actions-left').style.color = 'var(--gold)';
+    }
+    return;
+  }
+
+  switch(actType) {
     case 'rest': {
       const restBonus = getRestBonus();
       const hpHeal = Math.floor(G.maxHp * (0.4 + Math.random() * 0.3 + restBonus));
@@ -4302,17 +4438,6 @@ function _doActivityCore(cardId, actType) {
         resultText = `+${xpFound} XP`;
         logFreeMode(`🗺️ Exploración: descubriste ruinas secretas (+${xpFound} XP)`);
       }
-      break;
-    }
-    case 'meditate': {
-      const xpGain = roll(25, 50) + G.level * 5;
-      const mpBoost = roll(2, 5);
-      G.maxMp += mpBoost;
-      G.mp = Math.min(G.maxMp, G.mp + mpBoost * 3);
-      gainXP(xpGain);
-      resultText = `+${xpGain} XP, MP máx +${mpBoost}`;
-      logFreeMode(`🧘 Meditación profunda: +${xpGain} XP y MP máximo +${mpBoost}`);
-      Music.sfx('magic');
       break;
     }
     case 'forge': {
@@ -4705,6 +4830,7 @@ function continueGame() {
   // Asegurar que estructuras opcionales estén inicializadas tras carga
   initHousing();
   initZoneStatus();
+  initActivityState();
 
   // Asegurar que no queden estados de sesión bloqueantes
   stopEnemyLoop();

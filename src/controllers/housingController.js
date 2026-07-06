@@ -12,7 +12,7 @@
 // No contiene UI; solo lógica de estado y validaciones.
 // ═══════════════════════════════════════════════════════════
 
-import { G } from '../state.js';
+import { G, getDay } from '../state.js';
 import {
   PROPERTIES,
   PROPERTY_TYPES,
@@ -249,7 +249,7 @@ export function calculateDailyRent() {
  */
 export function collectRent() {
   initHousing();
-  const currentDay = G.day ?? 1;
+  const currentDay = getDay();
   const lastDay = G.housing.lastRentCollection || currentDay;
   const days = Math.max(0, currentDay - lastDay);
 

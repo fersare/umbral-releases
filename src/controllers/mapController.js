@@ -13,7 +13,8 @@
 // NO contiene rendering; eso sigue en systems/world.js y ui/mapRenderer.js.
 // ═══════════════════════════════════════════════════════════
 
-import { G } from '../state.js';
+import { G, getDay, setDay } from '../state.js';
+import { advanceMinutes, formatDuration } from '../systems/time.js';
 import {
   ZONES,
   REGIONS,
@@ -121,7 +122,7 @@ export function learnZone(zoneId) {
   const entry = G.worldState.zoneStatus[zoneId];
   if (entry.status === ZONE_STATUS.UNKNOWN) {
     entry.status = ZONE_STATUS.KNOWN;
-    entry.discoveredAt = G.day ?? 1;
+    entry.discoveredAt = getDay();
     showNotif(`🗺️ ${z.icon || '📍'} ${z.name} añadida al mapa.`, 'item');
   }
 }
@@ -140,7 +141,7 @@ export function visitZone(zoneId) {
   const entry = G.worldState.zoneStatus[zoneId];
   entry.status = ZONE_STATUS.VISITED;
   entry.visits += 1;
-  entry.lastVisited = G.day ?? 1;
+  entry.lastVisited = getDay();
 
   G.currentZone = zoneId;
 }
@@ -181,42 +182,11 @@ export function travelTo(targetId) {
   }
 
   const timeCost = getTravelTimeCost(fromId, targetId);
-  advanceTime(timeCost);
+  advanceMinutes(timeCost);
   visitZone(targetId);
 
-  showNotif(`🚶 Viajaste a ${target.icon || '📍'} ${target.name} (${formatTime(timeCost)}).`, 'info');
+  showNotif(`🚶 Viajaste a ${target.icon || '📍'} ${target.name} (${formatDuration(timeCost)}).`, 'info');
   return { ok: true, timeCost };
-}
-
-/**
- * Avanza el tiempo interno del juego.
- * @param {number} minutes
- */
-function advanceTime(minutes) {
-  if (!minutes || minutes <= 0) return;
-  G.time += minutes;
-  const hours = Math.floor(G.time / 60);
-  G.timeOfDay = getTimeOfDay(G.time % 1440);
-  if (hours >= 24) {
-    G.day += Math.floor(hours / 24);
-    G.time = G.time % 1440;
-  }
-}
-
-function getTimeOfDay(minutes) {
-  if (minutes < 360) return 'dawn';
-  if (minutes < 720) return 'morning';
-  if (minutes < 1080) return 'afternoon';
-  if (minutes < 1260) return 'evening';
-  return 'night';
-}
-
-function formatTime(minutes) {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  if (h <= 0) return `${m}m`;
-  if (m === 0) return `${h}h`;
-  return `${h}h ${m}m`;
 }
 
 /**

@@ -347,3 +347,22 @@ export function touchGameState() {
     G.meta.updatedAt = new Date().toISOString();
   }
 }
+
+/**
+ * Devuelve el día actual del juego.
+ * @returns {number}
+ */
+export function getDay() {
+  return G.time?.day ?? 1;
+}
+
+/**
+ * Establece el día actual del juego.
+ * @param {number} day
+ */
+export function setDay(day) {
+  if (!G.time || typeof G.time !== 'object') {
+    G.time = { day: 1, hour: 8, totalHours: 8 };
+  }
+  G.time.day = day;
+}

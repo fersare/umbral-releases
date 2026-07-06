@@ -352,6 +352,15 @@ El modo libre no puede ser "escribir cazar y ya". Cada actividad debe tener un *
 | **Descansar** | Elección de tipo de descanso (ligero, profundo, vigilado) con eventos. | Recuperación HP/MP, posibles encuentros o sueños. |
 | **Meditar** | Minijuego de concentración para recuperar MP o limpiar estados. | MP, claridad, resistencia a estados negativos. |
 
+#### Archivos del sistema de actividades
+
+| Archivo | Responsabilidad |
+|---|---|
+| `src/data/activities.js` | Definición de actividades, tablas de caza, recolección, eventos de ruinas/guardia. |
+| `src/controllers/activitiesController.js` | Resolución de actividades con sistemas reales, límites diarios y resultados estructurados. |
+| `src/systems/time.js` | Avance del tiempo del mundo: sincroniza `G.time` y `G.timeOfDay`. |
+| `src/app.js` | Integra las actividades en el modo libre y muestra tarjetas según el tipo de zona. |
+
 #### Diseño de cada actividad
 
 ##### Cazar

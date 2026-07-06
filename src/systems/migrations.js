@@ -283,7 +283,7 @@ function migrateV2ToV3(data) {
   if (!h.upgradesByProperty || typeof h.upgradesByProperty !== 'object') {
     h.upgradesByProperty = {};
   }
-  if (h.lastRentCollection === undefined) h.lastRentCollection = G.day ?? 1;
+  if (h.lastRentCollection === undefined) h.lastRentCollection = G.time?.day ?? 1;
   if (typeof h.totalRentEarned !== 'number') h.totalRentEarned = 0;
   if (typeof h.totalInvested !== 'number') {
     h.totalInvested = h.ownedProperties.length > 0 ? 0 : 0;
