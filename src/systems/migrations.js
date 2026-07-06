@@ -14,6 +14,7 @@
 //       upgradesByProperty, lastRentCollection, totalRentEarned, totalInvested
 //   4 — forja: estado de recetas conocidas, contador de crafts y mejor calidad
 //   5 — estados de zona: worldState.zoneStatus[*].state
+//   6 — sistema de misiones: quests con main/secondary/completed/failed
 // ═══════════════════════════════════════════════════════════
 
 import { STATE_SCHEMA_VERSION } from '../state.js';
@@ -361,11 +362,40 @@ function migrateV4ToV5(data) {
   return data;
 }
 
+/**
+ * Migración v5 → v6.
+ * Asegura que el objeto quests tenga la estructura esperada.
+ */
+function migrateV5ToV6(data) {
+  if (!data || typeof data !== 'object') {
+    throw new Error('Guardado inválido: no es un objeto');
+  }
+
+  const G = data.G || {};
+
+  G.meta = {
+    ...G.meta,
+    schemaVersion: 6,
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (!G.quests || typeof G.quests !== 'object') {
+    G.quests = { main: null, secondary: [], completed: [], failed: [] };
+  }
+  if (!Array.isArray(G.quests.secondary)) G.quests.secondary = [];
+  if (!Array.isArray(G.quests.completed)) G.quests.completed = [];
+  if (!Array.isArray(G.quests.failed)) G.quests.failed = [];
+
+  data.G = G;
+  return data;
+}
+
 const MIGRATIONS = {
   1: migrateV1ToV2,
   2: migrateV2ToV3,
   3: migrateV3ToV4,
   4: migrateV4ToV5,
+  5: migrateV5ToV6,
 };
 
 /**

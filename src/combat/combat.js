@@ -17,6 +17,7 @@ import { applyEquipEffects, getEquipBonuses, getEquipEffects } from '../systems/
 import { addToBestiary } from '../systems/progression.js';
 import { getActiveAllies } from '../systems/party.js';
 import { renderMiniMap } from '../systems/world.js';
+import { reportKill } from '../controllers/questController.js';
 import {
   streamCombatTransition, gainXP, addSystem, setQuickActions, updateUI,
   learnWorldSkill, clearTransformCooldown, clearItemOutCooldown
@@ -1063,6 +1064,7 @@ export function combatAction(action) {
     Music.setState('victory');
     Music.sfx('crit');
     addToBestiary(G.enemy);
+    reportKill(G.enemy.name);
     const _diffMult = Math.max(0.5, Math.min(2.0, G.enemy.maxHp / (getEnemyStatBudget(G.enemy.maxHp >= G.maxHp * 1.5).hpMax)));
       const xpReward = Math.floor((G.enemy.maxHp / 2 + roll(10, 25)) * _diffMult);
     gainXP(xpReward);

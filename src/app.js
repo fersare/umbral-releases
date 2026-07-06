@@ -64,6 +64,19 @@ import {
   listCraftableRecipes,
   getForgeSummary,
 } from './controllers/forgeController.js';
+import {
+  initQuests,
+  acceptQuest,
+  abandonQuest,
+  completeQuest,
+  getQuestSummary,
+  getActiveQuests,
+  reportKill,
+  reportGather,
+  reportExplore,
+  reportInvestigate,
+} from './controllers/questController.js';
+import { getQuestTemplate, getAvailableTemplates } from './data/quests.js';
 
 // ═════════════════════════════════════
 // GAME STATE
@@ -117,6 +130,7 @@ function applyStoryModifiers(storyId) {
   initZoneStatus();
   initHousing();
   initForge();
+  initQuests();
   const startZ = setStartZoneForCurrentStory();
   if (startZ) {
     G.discoveredZones = Array.from(new Set([startZ, ...(G.discoveredZones || [])]));
@@ -3594,6 +3608,118 @@ window.collectRentUI = function() {
 };
 
 /**
+ * Abre el overlay de misiones.
+ */
+function openQuestsOverlay() {
+  initQuests();
+  renderQuestPanel();
+  document.getElementById('quests-overlay').classList.add('active');
+}
+
+/**
+ * Renderiza el panel de misiones.
+ */
+function renderQuestPanel() {
+  const summaryEl = document.getElementById('quests-summary');
+  const activeEl = document.getElementById('quests-active');
+  const availableEl = document.getElementById('quests-available');
+  if (!summaryEl || !activeEl || !availableEl) return;
+
+  const summary = getQuestSummary();
+  summaryEl.innerHTML = `
+    <span>📜 Activas: ${summary.active}</span>
+    <span>✅ Completadas: ${summary.completed}</span>
+    <span>❌ Fallidas: ${summary.failed}</span>
+  `;
+
+  if (summary.secondary.length === 0) {
+    activeEl.innerHTML = '<div style="color:var(--text3);font-size:0.65rem;text-align:center;padding:10px">No tienes misiones activas.</div>';
+  } else {
+    activeEl.innerHTML = summary.secondary.map(q => {
+      const typeInfo = getQuestTypeInfo(q.type);
+      return `
+        <div class="quest-card" style="padding:10px;background:var(--bg2);border:1px solid var(--border1);border-radius:6px">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+            <div style="flex:1">
+              <div style="font-size:0.75rem;color:var(--lavender)">${typeInfo?.icon || '📜'} ${q.title}</div>
+              <div style="font-size:0.55rem;color:var(--text3);margin-top:2px">${q.desc}</div>
+              <div style="font-size:0.55rem;color:var(--text3);margin-top:4px">
+                Progreso: ${q.progress}/${q.target.count} · ${typeInfo?.label || q.type}
+              </div>
+              <div style="font-size:0.5rem;color:var(--gold);margin-top:2px">
+                Recompensa: ${q.rewards.gold || 0}g · ${q.rewards.xp || 0} XP${q.rewards.reputation ? ` · rep +${q.rewards.reputation}` : ''}
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">
+              ${q.completed ? `<button class="btn small" onclick="window.completeQuestUI('${q.id}')">Entregar</button>` : ''}
+              <button class="btn small" onclick="window.abandonQuestUI('${q.id}')">Abandonar</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // Misiones disponibles en la zona (plantillas)
+  const templates = getAvailableTemplates(G.level).slice(0, 4);
+  if (templates.length === 0) {
+    availableEl.innerHTML = '<div style="color:var(--text3);font-size:0.65rem;text-align:center;padding:10px">No hay misiones disponibles en esta zona.</div>';
+  } else {
+    availableEl.innerHTML = templates.map(t => {
+      const typeInfo = getQuestTypeInfo(t.type);
+      return `
+        <div class="quest-card" style="padding:10px;background:var(--bg2);border:1px solid var(--border1);border-radius:6px">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+            <div style="flex:1">
+              <div style="font-size:0.75rem;color:var(--lavender)">${typeInfo?.icon || '📜'} ${t.title}</div>
+              <div style="font-size:0.55rem;color:var(--text3);margin-top:2px">${t.desc}</div>
+              <div style="font-size:0.5rem;color:var(--gold);margin-top:2px">
+                ${t.giver} · Recompensa: ${t.rewards.gold || 0}g · ${t.rewards.xp || 0} XP
+              </div>
+            </div>
+            <button class="btn small" onclick="window.acceptQuestUI('${t.id}')">Aceptar</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+}
+
+function getQuestTypeInfo(typeId) {
+  // Importado de data/quests.js, evitamos circular import
+  const types = {
+    hunt: { label: 'Caza', icon: '🏹' },
+    gather: { label: 'Recolección', icon: '🌿' },
+    escort: { label: 'Escolta', icon: '🛡️' },
+    explore: { label: 'Exploración', icon: '🗺️' },
+    investigate: { label: 'Investigación', icon: '🔍' },
+    bounty: { label: 'Recompensa', icon: '💰' },
+  };
+  return types[typeId];
+}
+
+window.acceptQuestUI = function(templateId) {
+  const result = acceptQuest(templateId);
+  if (!result.ok) { showNotif(result.reason, 'system'); return; }
+  renderQuestPanel();
+  updateUI();
+};
+
+window.completeQuestUI = function(questId) {
+  const result = completeQuest(questId);
+  if (!result.ok) { showNotif(result.reason, 'system'); return; }
+  renderQuestPanel();
+  updateUI();
+};
+
+window.abandonQuestUI = function(questId) {
+  const result = abandonQuest(questId);
+  if (!result.ok) { showNotif(result.reason, 'system'); return; }
+  renderQuestPanel();
+  updateUI();
+};
+
+/**
  * Viaje rápido desde el mapa (llamado por onclick en el SVG).
  * Refresca el mapa, la UI de estado y guarda.
  */
@@ -4509,6 +4635,10 @@ function handleActivityResult(result) {
       const names = result.items.map(i => `${i.icon || '📦'} ${i.name}${i.qty > 1 ? ' ×' + i.qty : ''}`).join(', ');
       logFreeMode(`🎒 ${result.message}`);
       Music.sfx('item');
+      // Reportar progreso de misiones de recolección
+      for (const item of result.items) {
+        reportGather(item.id, item.qty || 1);
+      }
       return { text: names };
     }
     case 'gold': {
@@ -5079,6 +5209,7 @@ function continueGame() {
   initZoneStatus();
   initActivityState();
   initForge();
+  initQuests();
 
   // Asegurar que no queden estados de sesión bloqueantes
   stopEnemyLoop();

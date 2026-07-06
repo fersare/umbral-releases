@@ -91,6 +91,18 @@
   </div>
 </div>
 
+<!-- Quests overlay -->
+<div class="overlay-panel" id="quests-overlay">
+  <div class="overlay-card" style="max-width:700px">
+    <button class="overlay-close" onclick="closeOverlay('quests-overlay')">✕</button>
+    <div class="overlay-title">📜 Misiones</div>
+    <div id="quests-summary" style="margin-bottom:10px;font-size:0.6rem;color:var(--text3)"></div>
+    <div id="quests-active" style="margin-bottom:12px;display:flex;flex-direction:column;gap:8px;max-height:35vh;overflow-y:auto"></div>
+    <div style="font-size:0.65rem;color:var(--lavender);margin-bottom:8px">Disponibles en la zona</div>
+    <div id="quests-available" style="display:flex;flex-direction:column;gap:8px;max-height:35vh;overflow-y:auto"></div>
+  </div>
+</div>
+
   <div class="free-mode-card">
     <div class="free-mode-title" id="free-mode-title">⛺ Descanso en Valdris</div>
     <div class="free-mode-subtitle" id="free-mode-subtitle">Un momento de calma antes de que la oscuridad regrese...</div>
@@ -687,6 +699,7 @@
           <button class="quick-nav-btn" onclick="openOverlay('journal-overlay')">📜 Diario</button>
           <button class="quick-nav-btn" onclick="openOverlay('map-overlay')">🗺️ Mapa</button>
           <button class="quick-nav-btn" onclick="openOverlay('properties-overlay')">🏠 Propiedades</button>
+          <button class="quick-nav-btn" onclick="openOverlay('quests-overlay')">📜 Misiones</button>
         </div>
       </div>
     </aside>

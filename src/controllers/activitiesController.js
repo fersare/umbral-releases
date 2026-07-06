@@ -16,6 +16,7 @@
 import { G, getDay } from '../state.js';
 import { advanceMinutes } from '../systems/time.js';
 import { getZone, RESOURCES, getZoneStateFor } from '../data/worldMap.js';
+import { reportExplore, reportInvestigate } from './questController.js';
 import {
   ACTIVITY_TYPES,
   HUNT_BEASTS,
@@ -206,6 +207,7 @@ function doGather(zone) {
 
 function doExploreRuins(zone) {
   const state = getZoneStateFor(zone.id);
+  reportExplore('ruins');
   const event = pickWeighted(RUIN_EVENTS);
 
   if (event.type === 'loot') {
@@ -317,6 +319,7 @@ function doTrade(zone) {
 }
 
 function doInvestigate(zone) {
+  reportInvestigate();
   const progress = roll(10, 25);
   const clue = {
     id: `clue_${zone.id}_${Date.now()}`,

@@ -361,7 +361,18 @@ El modo libre no puede ser "escribir cazar y ya". Cada actividad debe tener un *
 | `src/systems/time.js` | Avance del tiempo del mundo: sincroniza `G.time` y `G.timeOfDay`. |
 | `src/data/forge.js` | Recetas de forja, niveles de calidad y tipos de equipo. |
 | `src/controllers/forgeController.js` | Creación, mejora y reparación de equipo a partir de materiales. |
+| `src/data/quests.js` | Plantillas de misiones por tipo (caza, recolección, exploración, etc.). |
+| `src/controllers/questController.js` | Aceptar, progresar, completar y entregar misiones con recompensas. |
 | `src/app.js` | Integra las actividades en el modo libre y muestra tarjetas según el tipo de zona. |
+
+#### Sistema de misiones
+
+Las misiones conectan actividades con recompensas:
+
+- **Tipos**: caza, recolección, exploración, investigación, recompensa, escolta.
+- **Progreso automático**: matar enemigos, recolectar objetos, explorar ruinas e investigar avanzan las misiones activas.
+- **Recompensas**: oro, XP y reputación.
+- **UI**: overlay de misiones con activas y disponibles en la zona.
 
 #### Estados de zona implementados
 
