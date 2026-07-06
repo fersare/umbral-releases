@@ -1,187 +1,325 @@
 ﻿// ═══════════════════════════════════════════════════════════
-// GLOBAL GAME STATE
+// GLOBAL GAME STATE — UMBRAL 2.0
+// ═══════════════════════════════════════════════════════════
+//
+// Este archivo es la única fuente de verdad del estado del juego.
+// Cualquier módulo que necesite leer o mutar el estado debe hacerlo
+// a través de las funciones exportadas aquí, no mutando G directamente.
+//
+// La transición hacia una arquitectura de controladores requiere que
+// primero centralicemos el estado. Hasta que los controladores estén
+// completamente extraídos, G sigue siendo un objeto mutable exportado
+// para compatibilidad con el código existente.
 // ═══════════════════════════════════════════════════════════
 
-// GAME STATE
-// ═════════════════════════════════════
-export let G = {
-  playerName: '',
-  playerClass: 'guerrero',
-  chapter: 1,
-  scene: 'PRÓLOGO',
-  nameRevealed: false,   // true cuando el jugador se presenta a algún NPC
+// Versión del esquema de estado. Se incrementa cuando cambia la
+// estructura de G de forma incompatible con guardados anteriores.
+export const STATE_SCHEMA_VERSION = 2;
 
-  // Stats
-  level: 1, xp: 0, xpNext: 100,
-  hp: 100, maxHp: 100,
-  mp: 60, maxMp: 60,
-  str: 10, mag: 8, agi: 10, vit: 10,
+// ═══════════════════════════════════════════════════════════
+// CONSTRUCTOR DE ESTADO POR DEFECTO
+// ═══════════════════════════════════════════════════════════
 
-  // State
-  statusEffects: ['Consciente'],
-  inventory: [],
-  gold: 0,
+/**
+ * Crea un estado de juego limpio.
+ *
+ * @param {Object} [options]
+ * @param {string} [options.storyId='eco']
+ * @param {string} [options.storyTitle='ECO']
+ * @param {string} [options.playerClass='guerrero']
+ * @param {string} [options.playerName='']
+ * @param {Object} [options.classStats] — stats base de la clase; si no se provee se usan los de la clase por defecto
+ * @returns {Object} Estado de juego completo
+ */
+export function createDefaultGameState(options = {}) {
+  const {
+    storyId = 'eco',
+    storyTitle = 'ECO',
+    playerClass = 'guerrero',
+    playerName = '',
+    classStats = null,
+  } = options;
 
-  // Combat
-  inCombat: false,
-  combatStarted: false,   // true solo después de presionar INICIAR BATALLA
+  const stats = classStats || {
+    hp: 100, maxHp: 100,
+    mp: 60, maxMp: 60,
+    str: 10, mag: 8, agi: 10, vit: 10,
+  };
 
-  // ── PASIVAS DE CLASE ──
-  passive: {
-    firstAttackUsed: false,   // cazador: primer golpe ya consumido
-    shadowEvasionReady: false, // asesino: buff post-esquive listo
-    lifeStealProc: false,      // sanador: proc visual
-  },
-  enemyLoopTimer: null,   // referencia al setInterval del enemigo
-  parryWindow: false,     // true durante la ventana de parry (sesión 3)
-  parryWindowStart: 0,    // timestamp de cuándo empezó la ventana actual
-  parryResult: 'none',    // 'perfect' | 'hold' | 'none'
-  dodgeResult: 'none',    // 'perfect' | 'normal' | 'none' — resultado de esquiva
-  defending: false,
-  enemy: null,
+  return {
+    // ── METADATOS ──
+    meta: {
+      schemaVersion: STATE_SCHEMA_VERSION,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
 
-  // Skills
-  skills: [],          // { id, name, icon, mp, type, power, effect, world }
-  skillCooldowns: {},  // id -> turns remaining
+    // ── IDENTIDAD DEL JUGADOR ──
+    playerName,
+    playerClass,
+    nameRevealed: false,
 
-  // Story history for AI context
-  history: [],
-  turn: 0,
-  isLoading: false,
+    // ── PROGRESIÓN ──
+    level: 1,
+    xp: 0,
+    xpNext: 100,
 
-  // Free mode
-  freeModeTurnInterval: 4,
-  freeModeActionsMax: 3,
-  freeModeActionsLeft: 0,
-  inFreeMode: false,
-  freeModeUsed: {},
-  lastTurnWasCombat: false,
+    // ── STATS (campos planos mantenidos por compatibilidad) ──
+    hp: stats.hp,
+    maxHp: stats.maxHp,
+    mp: stats.mp,
+    maxMp: stats.maxMp,
+    str: stats.str,
+    mag: stats.mag,
+    agi: stats.agi,
+    vit: stats.vit,
 
-  // NPCs & Relations
-  npcs: [],  // { id, name, avatar, role, relation, affinity, romanceable, romanceStage, romanceEvents }
+    // ── ESTADO GENERAL ──
+    statusEffects: ['Consciente'],
+    gold: 0,
+    morality: 50,
 
-  // Romance & Family
-  romance: [],     // [ { name, avatar, affection:0-100, stage, milestones:[], petName, partnerId } ]
+    // ── HISTORIA ──
+    storyId,
+    storyTitle,
+    chapter: 1,
+    scene: 'inicio',
+    turn: 0,
+    history: [],
+    isLoading: false,
 
-  // Key Decisions
-  keyChoices: [],  // { turn, text, consequence }
+    // ── COMBATE ──
+    inCombat: false,
+    combatStarted: false,
+    enemy: null,
+    enemyLoopTimer: null,
+    parryWindow: false,
+    parryWindowStart: 0,
+    parryResult: 'none',
+    dodgeResult: 'none',
+    defending: false,
 
-  // World Flags — decisiones con impacto diferido visible
-  worldFlags: [],
+    // Pasivas de clase en combate
+    passive: {
+      firstAttackUsed: false,
+      shadowEvasionReady: false,
+      lifeStealProc: false,
+    },
 
-  // Memoria emocional
-  anchors: [],
+    // Buffs/debuffs de combate (declarados explícitamente)
+    buffStrTurns: 0,
+    buffDragon: false,
+    buffDragonTurns: 0,
+    buffDmgUp: 0,
+    evasionActive: false,
+    barrierActive: false,
+    shieldActive: false,
 
-  // Arco narrativo
-  arc: { act:1, tension:2, looming:'', pendingTwist:false, turnsInAct:0, peakReached:false },
+    // Habilidades
+    skills: [],
+    skillCooldowns: {},
 
-  // Morality (0=pure dark, 50=neutral, 100=pure light)
-  morality: 50,
+    // ── INVENTARIO Y EQUIPO ──
+    // Inventario plano (legacy). Durante la transición se mantienen ambas
+    // representaciones; el inventario categorizado se construye progresivamente.
+    inventory: [],
 
-  // Equipment
-  equipment: {
-    weapon:    null,  // { name, icon, stat, bonus }
-    armor:     null,
-    accessory: null,
-  },
+    // Inventario categorizado (objetivo de DESIGN.md)
+    inventory2: {
+      weapons: [],
+      armors: [],
+      accessories: [],
+      materials: [],
+      consumables: [
+        { id: 'pocion_hp', name: 'Poción de Vida', icon: '🧪', effect: 'heal', value: 40, qty: 2 },
+        { id: 'pocion_mp', name: 'Poción de Maná', icon: '💙', effect: 'mp', value: 30, qty: 1 },
+      ],
+      questItems: [],
+      misc: [],
+    },
 
-  // Bestiary
-  bestiary: [],  // { name, avatar, title, maxHp, timesDefeated, zone }
+    equipment: {
+      weapon: null,
+      armor: null,
+      accessory: null,
+    },
 
-  // Journal
-  journal: [],  // { chapter, scene, text, turn }
+    // ── PARTY, ALIADOS Y RELACIONES ──
+    npcs: [],
+    romance: [],
+    family: [],
+    married: false,
+    spouseName: null,
 
-  // World Map
-  currentZone: 'altar_invocacion',   // overridden by applyStoryModifiers
-  discoveredZones: ['altar_invocacion'],
+    // Party estructurada (objetivo de DESIGN.md)
+    party: {
+      active: [],
+      reserve: [],
+      compatibility: {},
+    },
 
-  // Time & Weather
-  timeOfDay: 'amanecer',
-  weather: 'despejado',
+    // ── CAMPAMENTO ──
+    camp: {
+      level: 1,
+      unlocked: ['rest', 'storage'],
+      alliesPresent: [],
+      upgrades: [],
+    },
 
-  // Story selection
-  storyId: 'eco',        // active story id
-  storyTitle: 'ECO',     // display title
-  xpMult: 1.0,            // story XP multiplier
+    // ── MUNDO ──
+    currentZone: 'altar_septimo',
+    discoveredZones: ['altar_septimo'],
 
-  // ── CICATRIZ: scar tracking ──
-  scars: 0,               // deaths/scars accumulated
-  scarPower: 0,           // power bonus from scars
-  isCycling: false,       // currently in death-cycle
+    // Tiempo (legacy + objetivo)
+    timeOfDay: 'dia',
+    weather: 'despejado',
+    time: {
+      day: 1,
+      hour: 8,
+      totalHours: 8,
+    },
 
-  // ── MALDICIÓN: countdown ──
-  curseDaysLeft: 21,      // days before curse consumes
-  curseProgress: 0,       // 0-100 corruption visible
+    // Estado mundial (objetivo de DESIGN.md)
+    worldState: {
+      factionPower: {},
+      zoneStatus: {},
+      pendingEvents: [],
+    },
 
-  // ── SISTEMA ROTO: bug level ──
-  bugLevel: 0,            // 0-10, higher = wilder effects
-  bugLog: [],             // list of bug events this run
+    // Misiones (objetivo de DESIGN.md)
+    quests: {
+      main: null,
+      secondary: [],
+      completed: [],
+      failed: [],
+    },
 
-  // ── RE:ZERO: loop system ──
-  loopCount: 0,           // times died and returned
-  loopCheckpoint: '',     // name of current checkpoint
-  loopMemories: [],       // memories only player retains
+    // ── MEMORIA Y DECISIONES ──
+    keyChoices: [],
+    worldFlags: [],
+    anchors: [],
+    journal: [],
+    bestiary: [],
 
-  // ── KISAKI: level gap ──
-  kisakiPlayerLv: 1,      // Kisaki's real level in game
-  kisakiLordLv: 100,      // the tyrant "Lord Kisaki" level
+    // ── ARCO NARRATIVO ──
+    arc: {
+      act: 1,
+      tension: 2,
+      looming: '',
+      pendingTwist: false,
+      turnsInAct: 0,
+      peakReached: false,
+    },
 
-  // ── ECO SYSTEM (story: eco) ──
-  ecos: [],            // awakened echos: { id, name, icon, trauma, abilityName, color }
-  ecoInterference: null, // { ecoName, description } — when an eco takes brief control
-  activeEcoVoice: null,  // which eco is "speaking" this turn
+    // ── MODO LIBRE ──
+    freeModeTurnInterval: 4,
+    freeModeActionsMax: 3,
+    freeModeActionsLeft: 0,
+    inFreeMode: false,
+    freeModeUsed: {},
+    lastTurnWasCombat: false,
 
-  // ── ÁRBOL DE ESPECIALIZACIÓN ──
-  spec: {
-    tier1: null,   // id de especialización tier 1 elegida
-    tier2: null,   // id de especialización tier 2 elegida
-    passives: [],  // pasivas adicionales activas [ { name, icon, desc, id } ]
-  },
+    // ── TRANSFORMACIONES ──
+    transformations: [],
+    activeTransform: null,
 
-  // ── ALDRIC SYSTEM (story: mas_rapido) ──
-  aldricProgress: {
-    lastCheckedTurn: 0,       // último turno en que se consultaron noticias
-    events: [],               // historial de eventos de Aldric [ { turn, summary } ]
-    threatLevel: 0,           // 0=desconocido, 1=lejos, 2=cerca, 3=directo rival
-    worldFavor: 50,           // 0-100: cuánto favorece el mundo a Aldric vs jugador
-    lastNews: null,           // texto de la última noticia generada
-    autoUpdate: true,         // si Aldric actualiza automáticamente
-    lastAutoTurn: 0,          // último turno de auto-update
-    zonesCleared: [],         // zonas que Aldric ya completó
-  },
+    // ── SISTEMAS POR HISTORIA ──
+    scars: 0,
+    scarPower: 0,
+    isCycling: false,
 
-  // ── PRECIO DEL REINO — daño al mundo paralelo ──
-  parallelWorldDmg: 0,      // 0-100: cuánto daño acumulado. 0=intacto, 100=destruido
-  parallelWorldState: 'intacto', // 'intacto' | 'deteriorando' | 'crisis' | 'agonizante'
-  parallelWorldEvents: [],  // eventos de daño registrados
-  parallelRevealLevel: 0,   // 0=sin pistas, 1=rumores, 2=evidencia, 3=certeza
-  parallelLastUpdate: 0,    // turno del último update
+    curseDaysLeft: 21,
+    curseProgress: 0,
 
-  // ── ECO — aparición garantizada y personalidades fijas ──
-  ecoTurnsSinceLastInterference: 0, // turnos desde última interferencia de Eco
-  ecoScheduled: null,               // próximo Eco programado para interferir { id, scheduledTurn }
+    bugLevel: 0,
+    bugLog: [],
 
-  // ── DIOS ROTO SYSTEM (story: dios_roto) ──
-  divineFragments: 0,     // fragments of divine memory recovered
-  divinePowerStability: 20, // 0=chaos, 100=controlled
-  godName: null,          // their divine name if remembered
-  divineBursts: 0,        // times uncontrolled power has exploded
+    loopCount: 0,
+    loopCheckpoint: '',
+    loopMemories: [],
 
-  // Transformations
-  transformations: [],    // { id, name, icon, desc, strBonus, magBonus, agiBonus, vitBonus, hpBonus, mpBonus, active }
-  activeTransform: null,  // id of active transformation
+    kisakiPlayerLv: 1,
+    kisakiLordLv: 100,
 
-  // Consumables (usable in and out of combat)
-  consumables: [
-    { id:'pocion_hp', name:'Poción de Vida', icon:'🧪', effect:'heal', value:40, qty:2 },
-    { id:'pocion_mp', name:'Poción de Maná', icon:'💙', effect:'mp', value:30, qty:1 },
-  ],
+    ecos: [],
+    ecoInterference: null,
+    activeEcoVoice: null,
+    ecoTurnsSinceLastInterference: 0,
+    ecoScheduled: null,
 
-  // Family
-  family: [],      // { name, avatar, role:'hijo'|'hija', age, trait }
-  married: false,
-  spouseName: null,
-};
+    divineFragments: 0,
+    divinePowerStability: 20,
+    godName: null,
+    divineBursts: 0,
 
+    aldricProgress: {
+      lastCheckedTurn: 0,
+      events: [],
+      threatLevel: 0,
+      worldFavor: 50,
+      lastNews: null,
+      autoUpdate: true,
+      lastAutoTurn: 0,
+      zonesCleared: [],
+    },
 
-export function resetGameState() { G = { ...G }; }
+    parallelWorldDmg: 0,
+    parallelWorldState: 'intacto',
+    parallelWorldEvents: [],
+    parallelRevealLevel: 0,
+    parallelLastUpdate: 0,
+
+    // ── ESPECIALIZACIÓN ──
+    spec: {
+      tier1: null,
+      tier2: null,
+      passives: [],
+    },
+
+    // Multiplicadores temporales
+    xpMult: 1.0,
+
+    // Consumables legacy (mantenido por compatibilidad hasta migración completa)
+    consumables: [
+      { id: 'pocion_hp', name: 'Poción de Vida', icon: '🧪', effect: 'heal', value: 40, qty: 2 },
+      { id: 'pocion_mp', name: 'Poción de Maná', icon: '💙', effect: 'mp', value: 30, qty: 1 },
+    ],
+  };
+}
+
+// ═══════════════════════════════════════════════════════════
+// ESTADO GLOBAL MUTABLE (singleton)
+// ═══════════════════════════════════════════════════════════
+
+export let G = createDefaultGameState();
+
+// ═══════════════════════════════════════════════════════════
+// MUTADORES CENTRALES (base para futuros controladores)
+// ═══════════════════════════════════════════════════════════
+
+/**
+ * Reemplaza el estado global por un nuevo estado limpio.
+ * Úsese al iniciar una nueva partida.
+ */
+export function resetGameState(options) {
+  G = createDefaultGameState(options);
+  return G;
+}
+
+/**
+ * Reemplaza el estado global por uno cargado desde guardado.
+ * Úsese desde SaveController después de migrar el guardado.
+ */
+export function setGameState(newState) {
+  G = newState;
+  return G;
+}
+
+/**
+ * Actualiza el campo updatedAt de los metadatos.
+ */
+export function touchGameState() {
+  if (G.meta) {
+    G.meta.updatedAt = new Date().toISOString();
+  }
+}

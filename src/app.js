@@ -29,7 +29,7 @@ import {
   triggerAistairDeath, roll, stopEnemyLoop
 } from './combat/combat.js';
 
-import { G } from './state.js';
+import { G, createDefaultGameState, resetGameState, setGameState } from './state.js';
 
 // ═════════════════════════════════════
 // GAME STATE
@@ -4685,10 +4685,10 @@ function continueGame() {
   const save = loadGame();
   if (!save) return;
 
-  // Restore state
-  Object.assign(G, save.G);
+  // Restaurar estado migrado y validado
+  setGameState(save.G);
 
-  // Force-reset any blocking states that shouldn't persist
+  // Asegurar que no queden estados de sesión bloqueantes
   stopEnemyLoop();
   G.isLoading = false;
   G.inCombat = false;
@@ -4696,62 +4696,15 @@ function continueGame() {
   G.parryWindow = false;
   G.inFreeMode = false;
   G.enemy = null;
+  G.enemyLoopTimer = null;
 
-  // Backwards compat: ensure arc exists on old saves
-  if (!G.arc) G.arc = { act:1, tension:2, looming:'', pendingTwist:false, turnsInAct:0, peakReached:false };
-  // Backwards compat: ensure anchors exists on old saves
-  if (!G.anchors) G.anchors = [];
-  if (!G.worldFlags) G.worldFlags = [];
-  // Retrocompat NPC fields
-  if (G.npcs) G.npcs.forEach(n => {
-    if (!n.mood)    n.mood    = null;
-    if (!n.status)  n.status  = 'alive';
-    if (!n.location) n.location = null;
-    if (!n.memory)  n.memory  = [];
-    if (!n.metTurn) n.metTurn = 0;
-  });
-  // Retrocompat equipment fields
-  ['weapon','armor','accessory'].forEach(slot => {
+  // Retrocompatibilidad de campos de equipo (se mantienen hasta migración completa)
+  ['weapon', 'armor', 'accessory'].forEach(slot => {
     const eq = G.equipment?.[slot];
     if (eq && !eq.quality) { eq.quality = 'common'; eq.qColor = '#aaaaaa'; eq.qLabel = 'Común'; }
-    if (eq && !eq.desc)    eq.desc = null;
-    if (eq && !eq.effect)  eq.effect = null;
+    if (eq && !eq.desc) eq.desc = null;
+    if (eq && !eq.effect) eq.effect = null;
   });
-  // Retrocompatibilidad — mecánicas nuevas
-  if (!G.parallelWorldDmg)      G.parallelWorldDmg = 0;
-  if (!G.parallelWorldState)    G.parallelWorldState = 'intacto';
-  if (!G.parallelWorldEvents)   G.parallelWorldEvents = [];
-  if (!G.parallelRevealLevel)   G.parallelRevealLevel = 0;
-  if (!G.parallelLastUpdate)    G.parallelLastUpdate = 0;
-  if (!G.ecoTurnsSinceLastInterference) G.ecoTurnsSinceLastInterference = 0;
-  if (G.ecoScheduled === undefined) G.ecoScheduled = null;
-  // aldricProgress — guard the object itself before accessing its fields
-  if (!G.aldricProgress) G.aldricProgress = { lastCheckedTurn:0, events:[], threatLevel:0, worldFavor:50, lastNews:null, autoUpdate:true, lastAutoTurn:0, zonesCleared:[] };
-  if (!G.aldricProgress.autoUpdate)    G.aldricProgress.autoUpdate = true;
-  if (!G.aldricProgress.lastAutoTurn)  G.aldricProgress.lastAutoTurn = 0;
-  if (!G.aldricProgress.zonesCleared) G.aldricProgress.zonesCleared = [];
-  // Fields added in later versions
-  if (!G.loopMemories)    G.loopMemories = [];
-  if (!G.bugLog)          G.bugLog = [];
-  if (!G.ecos)            G.ecos = [];
-  if (!G.keyChoices)      G.keyChoices = [];
-  if (!G.bestiary)        G.bestiary = [];
-  if (!G.journal)         G.journal = [];
-  if (!G.transformations) G.transformations = [];
-  if (!G.activeTransform) G.activeTransform = null;
-  if (!G.spec)            G.spec = { tier1: null, tier2: null, passives: [] };
-  if (!G.romance)         G.romance = [];
-  if (!G.family)          G.family = [];
-  if (!G.discoveredZones) G.discoveredZones = [G.currentZone || 'altar_invocacion'];
-  if (!G.consumables)     G.consumables = [
-    { id:'pocion_hp', name:'Poción de Vida', icon:'🧪', effect:'heal', value:40, qty:2 },
-    { id:'pocion_mp', name:'Poción de Maná', icon:'💙', effect:'mp',   value:30, qty:1 },
-  ];
-  if (!G.equipment)       G.equipment = { weapon: null, armor: null, accessory: null };
-  if (!G.divineFragments)       G.divineFragments = 0;
-  if (!G.divinePowerStability)  G.divinePowerStability = 20;
-  if (G.godName === undefined)  G.godName = null;
-  if (!G.divineBursts)          G.divineBursts = 0;
 
   // Hide intro, show game
   document.getElementById('intro-screen').style.display = 'none';
@@ -4831,8 +4784,11 @@ function executeNewGame() {
     }
 
     // Reset full game state
-    const defaultG = buildDefaultG();
-    Object.keys(defaultG).forEach(k => { G[k] = defaultG[k]; });
+    resetGameState({
+      storyId: selectedStory || 'eco',
+      storyTitle: STORIES_DATA[selectedStory]?.title || 'ECO',
+      playerClass: selectedClass || 'guerrero',
+    });
 
     // Clear story content
     const sc = document.getElementById('story-content');
@@ -4861,44 +4817,6 @@ function executeNewGame() {
     // Forzar reload como fallback
     location.reload();
   }
-}
-
-// Build a clean default G state (used by confirmNewGame)
-function buildDefaultG() {
-  const cls = CLASSES[selectedClass] || CLASSES['guerrero'];
-  return {
-    playerName:'', playerClass:'guerrero', storyId: selectedStory || 'eco',
-    storyTitle: STORIES_DATA[selectedStory]?.title || 'ECO',
-    level:1, xp:0, xpNext:100,
-    hp: cls.hp, maxHp: cls.hp, mp: cls.mp, maxMp: cls.mp,
-    str: cls.str, mag: cls.mag, agi: cls.agi, vit: cls.vit,
-    gold:0, inventory:[], skills:[], statusEffects:['Consciente'],
-    equipment:{ weapon:null, armor:null, accessory:null },
-    morality:50, chapter:1, scene:'inicio', turn:0,
-    currentZone:'altar_invocacion', discoveredZones:['altar_invocacion'],
-    timeOfDay:'dia', weather:'despejado',
-    allies:[], activeQuests:[], completedQuests:[],
-    isLoading:false, inCombat:false, inFreeMode:false, enemy:null,
-    ecos:[], ecoInterference:null, ecoNextIndex:0,
-    divineFragments:0, divinePowerStability:20, divineBursts:0, godName:'',
-    scars:0, scarPower:0, isCycling:false,
-    curseDaysLeft:21, curseProgress:0,
-    bugLevel:0, bugLog:[],
-    loopCount:0, loopCheckpoint:'', loopMemories:[],
-    kisakiPlayerLv:1, kisakiLordLv:100,
-    nameRevealed: false,
-    // ── SISTEMA DE ARCOS NARRATIVOS ──────────────────────────
-    arc: {
-      act: 1,
-      tension: 2,
-      looming: '',
-      pendingTwist: false,
-      turnsInAct: 0,
-      peakReached: false,
-    },
-    // ── MEMORIA EMOCIONAL (ANCHORS) ───────────────────────────
-    anchors: [],  // [{turn, type, summary, emotion, scene, npc?}]
-  };
 }
 
 // Check for saved game on load — per-story saves shown on story cards
