@@ -204,10 +204,128 @@ Grupos que adoran el fenómeno del Umbral. Algunos buscan abrirlo más, otros se
 
 ---
 
-## 7. Preguntas abiertas de lore
+## 8. La Grieta (historia de la Era de la Ruptura)
+
+**Nombre:** *La Grieta*  
+**Época:** poco antes y durante el evento SSS+  
+**Protagonista:** un adolescente nativo de Umbral  
+**Tono:** Íntimo · Trágico · Cósmico · Injusto
+
+### Premisa
+
+La Era de la Ruptura no comenzó como un cataclismo. Para muchos comenzó como un día con un cielo raro.
+
+El protagonista de *La Grieta* no es un invocado. Nació en Umbral, en una aldea pequeña de Vaeldor, con una familia común: un padre que se enorgullecía de su oficio, una madre que cantaba mientras cocinaba, un hermano menor que lo admiraba sin razón y alguien de quien no se atrevía a hablar todavía.
+
+No tenía magia especial. No era elegido. No soñaba con ser héroe.
+
+Cuando el tiempo empezó a fallar, lo hizo en pequeños deslices: un reloj que marcaba mal, un sueño que se repetía, un anciano que lo saludaba como si lo conociera de viejo. Luego el cielo se partió. Los muertos caminaron. Su hermano menor desapareció en medio de un mercado que todavía estaba allí, pero que dejó de existir hace doscientos años. Su madre murió dos veces: una en el presente y otra en un futuro que aún no ocurría.
+
+La Ruptura no tuvo nada que ver con él. Él no la causó. No despertó un dios. No rompió un sello. Solo estaba ahí cuando el mundo se quebró.
+
+Pero la Ruptura expuso fisuras, y el chico descubrió que podía verlas: líneas en el aire donde el tiempo estaba roto. Podía tocarlas. Podía moverse por ellas. Podía, a veces, cambiar pequeñas cosas.
+
+A medida que el caos crecía, facciones desesperadas lo encontraron. Los cultos del Umbral creyeron que era un mensajero. Los templos creyeron que era una abominación. Los sobrevivientes creyeron que era su única esperanza.
+
+El chico no quería salvar el mundo. Quería recuperar a su familia.
+
+### El giro
+
+La Ruptura fue una herida que el mundo se infligió a sí mismo por acumulación de invocados, dioses rotos, maldiciones selladas y realidades forzadas a coexistir. El chico no la causó, pero descubrió que podía **terminarla**. Para cerrar la grieta, alguien tenía que quedarse adentro. Alguien tenía que convertirse en el punto de anclaje que sostuviera el tiempo roto.
+
+### Final canónico
+
+El chico entró a la grieta para salvar lo que podía. Cerró la Ruptura desde adentro.
+
+Nadie volvió a saber de él.
+
+Algunos dicen que murió. Otros que se convirtió en parte del tiempo. Otros que todavía está ahí, atrapado entre un segundo y el siguiente, sosteniendo el mundo para que los demás puedan vivir.
+
+La historia del Héroe Tirano comenzó poco después, en el mundo que el chico salvó.
+
+---
+
+## 9. La Reencarnación del Tejedor (historia post-Recipiente)
+
+**Nombre:** *La Reencarnación del Tejedor*  
+**Época:** muchos años después de *El Recipiente*, equivalente al siglo XIX  
+**Protagonista:** un adolescente a punto de morir en una guerra, receptáculo de la reencarnación del Tejedor  
+**Tono:** Industrial · Existencial · Bélico · Melancólico
+
+### Premisa
+
+Umbral ha cambiado.
+
+Los reinos ya no se gobiernan solo por espadas y magia. Han inventado cañones, fábricas, trenes primitivos y los primeros fusiles. La magia no ha desaparecido, pero ahora compite con la pólvora, los ferrocarriles, los periódicos y los bancos. Las guerras son más grandes, más frías y más estúpidas.
+
+El protagonista es un adolescente común en una nación que ya había perdido una guerra antes de empezar. Está a punto de morir en un campo de batalla sin nombre cuando algo entra en él.
+
+No es un invocado. Es una **reencarnación**.
+
+El alma del Tejedor, la entidad cuya muerte creó Umbral milenios atrás, ha vuelto. Pero no como un dios despierto. Ha vuelto como un **alma hueca**: un cuerpo que respira, que camina, que puede disparar un fusil, pero que al principio no siente nada.
+
+No recuerda quién fue. No siente miedo, ni odio, ni amor. Solo tiene una certeza extraña: el mundo está mal, y él es la única persona que puede arreglarlo o terminarlo.
+
+### Los invocados en la Era Industrial
+
+Para esta época, los invocados ya no son vistos como la salvación. Después de siglos de dioses rotos, héroes corrompidos, tiranos invocados y guerras en nombre de promesas que nunca se cumplieron, la gente aprendió a temerlos.
+
+Cuando alguien aparece de la nada, ya no se le pregunta si es un elegido. Se le pregunta de qué lado está, qué quiere y cuánto daño puede hacer antes de morir.
+
+El protagonista, aunque no es un invocado, es confundido con uno. Y eso lo hace aún más peligroso a los ojos del mundo.
+
+### El viaje
+
+El adolescente empieza como un simple soldado. Poco a poco descubre que puede hacer cosas que no deberían ser posibles: tejer heridas cerradas, desenredar ataduras sin tocarlas, ver los hilos que conectan a las personas con sus decisiones.
+
+Facciones poderosas lo descubren. Algunos quieren usarlo como arma. Otros quieren matarlo antes de que despierte. Otros creen que es el regreso del dios antiguo que salvará al mundo.
+
+Pero él no es un dios. Es un **vacío con una elección**.
+
+A lo largo de la historia, el protagonista empieza a sentir cosas por primera vez: compasión, rabia, culpa, afecto. Cada emoción que recupera lo acerca a ser una persona, pero también lo aleja de ser la entidad perfecta e imparcial que el mundo parece necesitar.
+
+Como puede leer todo el `WorldMemory` acumulado, ve los ecos de todas las historias anteriores. Ve los invocados que salvaron, los que destruyeron, las maldiciones que se rompieron, los dioses que cayeron, el Héroe Tirano y el Recipiente. Todo converge en él.
+
+### El objetivo
+
+El mundo de Umbral ha llegado a una encrucijada. La tecnología, las guerras de facciones y el abuso del poder mágico están desgastando el tejido de la realidad. Las primeras armas de fuego no son el problema: el problema es que la gente ha olvidado que cada decisión deja una cicatriz en el mundo.
+
+El protagonista puede:
+
+- **Terminar con todo lo que una vez inició**: destruir el Umbral, sellar la magia y dejar que el mundo siga como un lugar común, sin invocados, sin dioses, sin milagros.
+- **Salvar el mundo de sí mismo**: unificar las facciones en una paz forzada e imperfecta, aceptando que la guerra nunca desaparecerá del todo.
+- **Convertirse en el nuevo Tejedor**: restaurar el equilibrio cósmico, pero a costa de su humanidad recién encontrada.
+- **Fallar**: dejar que el mundo se destruya, demostrando que ni siquiera el regreso del creador puede salvar a quienes no quieren ser salvados.
+
+### La última era
+
+Cualquiera sea el final, da paso a una última era: **la Era del Hilo Roto**, donde la paz es asegurada sobre papel, donde los fusiles guardan polvo en arsenales, donde los invocados dejan de llegar... durante un tiempo.
+
+Pero el Umbral nunca cierra del todo. Y en algún rincón del mundo, alguien siempre encuentra una grieta.
+
+Porque Umbral nunca fue un lugar perfecto. Solo era un lugar donde la gente podía intentarlo.
+
+---
+
+## 10. Sobre la línea temporal de las historias
+
+Las historias de Umbral no ocurren todas al mismo tiempo. Algunas transcurren en paralelo en distintas regiones; otras suceden generaciones después.
+
+- **Antes de la Ruptura:** *ECO*, *Dios Roto*, *Cicatriz*, *La Maldición Heredada*, *Aventurero Desde Cero*, *Más Rápido Que el Héroe* y otras historias del presente.
+- **Durante la Ruptura:** *La Grieta*.
+- **Después de la Ruptura:** *El Recipiente*, bajo la Ley del Héroe.
+- **Mucho después:** *La Reencarnación del Tejedor*.
+
+El orden en que el jugador las experimenta es libre, pero la cronología interna del mundo las respeta.
+
+---
+
+## 11. Preguntas abiertas de lore
 
 1. ¿Cuál es el nombre definitivo de la historia del Recipiente?
 2. ¿Qué historia del presente se convierte en el origen del Héroe Tirano?
 3. ¿El Tejedor puede volver? ¿Es posible restaurarlo?
 4. ¿Hay otros seres como el Tejedor en otras partes del multiverso?
 5. ¿El Umbral es consciente? ¿Tiene intención?
+6. ¿Qué sucedió realmente con el protagonista de *La Grieta* dentro de la fractura?
+7. ¿Puede el protagonista de *La Reencarnación del Tejedor* recuperar completamente sus emociones sin destruir su propósito?

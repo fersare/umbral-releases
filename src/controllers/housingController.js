@@ -325,6 +325,27 @@ export function getStorageCapacity() {
 }
 
 /**
+ * Calcula la capacidad de party según la propiedad activa y sus mejoras.
+ * @returns {number}
+ */
+export function getPartyCapacity() {
+  const p = getActiveProperty();
+  let capacity = 1; // el jugador siempre puede llevar 1 aliado
+
+  if (p) {
+    const upgrades = G.housing.upgradesByProperty[p.id] || [];
+    for (const uid of upgrades) {
+      const u = getUpgrade(uid);
+      if (u?.effect?.type === 'allyCapacity') {
+        capacity += u.effect.value;
+      }
+    }
+  }
+
+  return capacity;
+}
+
+/**
  * Devuelve propiedades disponibles en una zona.
  * @param {string} zoneId
  * @returns {object[]}

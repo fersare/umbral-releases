@@ -9,17 +9,206 @@
 
 import { G } from '../state.js';
 import { ROMANCE_STAGES } from '../data/world.js';
-import { showNotif, flash } from '../ui/notifications.js';
+import { ALLY_ORDERS } from '../data/combat.js';
+import { showNotif, flash, showToast } from '../ui/notifications.js';
+import { renderAvatar } from '../ui/avatarRenderer.js';
 import { Music } from '../systems/audio.js';
 import { addSystem } from '../app.js';
+import { markNpcDead } from './worldMemoryController.js';
+import { getPartyCapacity } from './housingController.js';
+import { refreshPartySynergy, refreshCompatibility, describePartySynergy } from '../systems/partySynergy.js';
 
 /**
  * Añade o actualiza un NPC conocido.
  * @param {object} npcData
  */
+export function getNPC(name) {
+  if (!name) return null;
+  return G.npcs.find(n => n.name.toLowerCase() === name.toLowerCase()) || null;
+}
+
+// ═══════════════════════════════════════════════════════════
+// RECLUTAMIENTO POR ETAPAS — Fase 5D
+// ═══════════════════════════════════════════════════════════
+
+export const RECRUIT_STAGES = [
+  { id: 'unknown',    label: 'Desconocido',    minAff: -100 },
+  { id: 'known',      label: 'Conocido',       minAff: 0 },
+  { id: 'interested', label: 'Interesado',     minAff: 10 },
+  { id: 'tested',     label: 'Probado',        minAff: 25 },
+  { id: 'provisional',label: 'Provisional',    minAff: 50 },
+  { id: 'permanent',  label: 'Permanente',     minAff: 75 },
+];
+
+const STAGE_LOYALTY = {
+  met: 5,
+  dialogue: 3,
+  gift: 8,
+  quest: 15,
+  battle: 10,
+  intimate: 25,
+};
+
+function ensureRecruitFields(npc) {
+  if (!npc.recruitStage) npc.recruitStage = 'unknown';
+  if (npc.relation === 'ally' && stageIndex(npc.recruitStage) < 3) {
+    npc.recruitStage = 'interested';
+  }
+  if (typeof npc.loyalty !== 'number') npc.loyalty = 0;
+  if (!npc.defaultOrder || !ALLY_ORDERS[npc.defaultOrder]) npc.defaultOrder = 'balanced';
+  if (!['active','camp'].includes(npc.partyLocation)) npc.partyLocation = 'camp';
+}
+
+function stageIndex(stageId) {
+  return RECRUIT_STAGES.findIndex(s => s.id === stageId);
+}
+
+function canAdvanceStage(npc, eventType) {
+  const idx = stageIndex(npc.recruitStage);
+  if (idx >= RECRUIT_STAGES.length - 1) return false;
+
+  const next = RECRUIT_STAGES[idx + 1];
+  if ((npc.affinity || 0) < next.minAff) return false;
+
+  switch (npc.recruitStage) {
+    case 'unknown':
+      return ['met','dialogue','quest','gift','battle'].includes(eventType);
+    case 'known':
+      return ['dialogue','quest','gift','intimate','battle'].includes(eventType);
+    case 'interested':
+      return ['quest','battle','gift'].includes(eventType);
+    case 'tested':
+      return ['quest','battle','intimate'].includes(eventType);
+    case 'provisional':
+      return ['quest','battle','intimate'].includes(eventType);
+    default:
+      return false;
+  }
+}
+
+/**
+ * Avanza un NPC en el proceso de reclutamiento.
+ * @param {string} npcName
+ * @param {{type:string, value?:number}} event
+ */
+export function recruitStageAdvance(npcName, event) {
+  if (!npcName || !event || !event.type) return { ok: false, reason: 'Datos insuficientes.' };
+
+  let npc = getNPC(npcName);
+  if (!npc) {
+    // Primer encuentro: crear como conocido
+    addOrUpdateNPC({ name: npcName, relation: 'neutral', recruitStage: 'known', lastInteraction: 'Primer encuentro' });
+    npc = getNPC(npcName);
+  }
+  ensureRecruitFields(npc);
+
+  // Sumar lealtad
+  const loyaltyGain = event.value || STAGE_LOYALTY[event.type] || 3;
+  npc.loyalty = Math.min(100, (npc.loyalty || 0) + loyaltyGain);
+
+  const oldStage = npc.recruitStage;
+  if (canAdvanceStage(npc, event.type)) {
+    const idx = stageIndex(npc.recruitStage);
+    npc.recruitStage = RECRUIT_STAGES[idx + 1].id;
+  }
+
+  if (npc.recruitStage === 'permanent' && oldStage !== 'permanent') {
+    const capacity = getPartyCapacity();
+    const activeCount = G.npcs.filter(n => n.recruitStage === 'permanent' && n.partyLocation === 'active' && n.status === 'alive').length;
+    if (activeCount < capacity) {
+      npc.partyLocation = 'active';
+      showNotif(`🛡️ ${npc.name} se ha unido a tu party.`, 'lvl');
+      showToast('Aliado permanente', `${npc.name} se ha unido a tu party.`, { type: 'success', icon: '🛡️' });
+      addSystem(`🛡️ ${npc.name} es ahora un aliado permanente.`);
+      Music.sfx('levelup');
+    } else {
+      npc.partyLocation = 'camp';
+      showNotif(`⛺ ${npc.name} es permanente pero espera en el campamento (party llena).`, 'system');
+      showToast('Party llena', `${npc.name} espera en el campamento.`, { type: 'info', icon: '⛺' });
+    }
+  }
+
+  if (npc.recruitStage !== oldStage) {
+    const label = RECRUIT_STAGES.find(s => s.id === npc.recruitStage)?.label || npc.recruitStage;
+    showNotif(`🤝 ${npc.name}: ${label}`, 'item');
+  }
+
+  refreshPartySynergy();
+  refreshCompatibility();
+  updatePartyUI();
+  updateNPCUI();
+  return { ok: true, npc };
+}
+
+/**
+ * Cambia la ubicación de un aliado permanente entre activo y campamento.
+ */
+export function setAllyLocation(npcName, location) {
+  const npc = getNPC(npcName);
+  if (!npc || npc.recruitStage !== 'permanent') {
+    return { ok: false, reason: 'Solo aliados permanentes pueden cambiar de ubicación.' };
+  }
+  if (location === 'active') {
+    const capacity = getPartyCapacity();
+    const activeCount = G.npcs.filter(n => n.recruitStage === 'permanent' && n.partyLocation === 'active' && n.status === 'alive').length;
+    if (activeCount >= capacity) {
+      return { ok: false, reason: 'Party llena. Mejora los barracones o deja a alguien en el campamento.' };
+    }
+  }
+  npc.partyLocation = location;
+  refreshPartySynergy();
+  refreshCompatibility();
+  updatePartyUI();
+  return { ok: true };
+}
+
+/**
+ * Cambia la orden por defecto de un aliado.
+ */
+export function setAllyDefaultOrder(npcName, orderId) {
+  const npc = getNPC(npcName);
+  if (!npc || !ALLY_ORDERS[orderId]) return { ok: false, reason: 'Aliado u orden inválidos.' };
+  npc.defaultOrder = orderId;
+  updatePartyUI();
+  return { ok: true };
+}
+
+/**
+ * Devuelve un resumen de la party.
+ */
+export function getPartySummary() {
+  const permanent = G.npcs.filter(n => n.recruitStage === 'permanent' && n.status === 'alive');
+  return {
+    active: permanent.filter(n => n.partyLocation === 'active'),
+    reserve: permanent.filter(n => n.partyLocation === 'camp'),
+    capacity: getPartyCapacity(),
+  };
+}
+
+/**
+ * Descansa con la party en el campamento.
+ * Aumenta lealtad de aliados permanentes y refresca sinergia.
+ * @returns {{ok:boolean, rested:number}}
+ */
+export function restPartyAtCamp() {
+  const permanent = G.npcs.filter(n => n.recruitStage === 'permanent' && (!n.status || n.status === 'alive'));
+  let rested = 0;
+  for (const npc of permanent) {
+    npc.loyalty = Math.min(100, (npc.loyalty || 0) + 3);
+    rested++;
+  }
+  refreshPartySynergy();
+  refreshCompatibility();
+  updatePartyUI();
+  if (rested > 0) {
+    showNotif(`⛺ Descansaste con ${rested} aliado${rested > 1 ? 's' : ''}. Lealtad +3.`, 'system');
+  }
+  return { ok: true, rested };
+}
+
 export function addOrUpdateNPC(npcData) {
   if (!npcData || !npcData.name) return;
-  const existing = G.npcs.find(n => n.name.toLowerCase() === npcData.name.toLowerCase());
+  const existing = getNPC(npcData.name);
 
   if (existing) {
     if (npcData.avatar)  existing.avatar = npcData.avatar;
@@ -52,7 +241,9 @@ export function addOrUpdateNPC(npcData) {
       showNotif(`💀 ${existing.name} ha muerto`, 'system');
       flash('red');
       existing.deathTurn = G.turn;
+      markNpcDead(existing.name, G.storyId);
     }
+    ensureRecruitFields(existing);
   } else {
     G.npcs.push({
       id:       'npc_' + Date.now(),
@@ -69,6 +260,10 @@ export function addOrUpdateNPC(npcData) {
                   : [],
       metTurn:  G.turn,
       deathTurn: null,
+      recruitStage: npcData.recruitStage || 'unknown',
+      loyalty:  npcData.loyalty || 0,
+      defaultOrder: npcData.defaultOrder || 'balanced',
+      partyLocation: npcData.partyLocation || 'camp',
     });
     showNotif(`👤 Conociste a ${npcData.name}`, 'item');
   }
@@ -123,7 +318,7 @@ export function updateNPCUI() {
     const affinityColor = n.affinity >= 40 ? '#44ff88' : n.affinity <= -40 ? '#ff4444' : '#aaaaaa';
 
     return `<div class="npc-entry" style="opacity:${statusStyle.opacity};${isPartner ? 'border-left-color:#ff6b8a' : ''}">
-      <div class="npc-avatar" style="${n.status==='dead' ? 'filter:grayscale(1)' : ''}">${n.avatar}</div>
+      <div class="npc-avatar" style="${n.status==='dead' ? 'filter:grayscale(1)' : ''}">${renderAvatar(n.name, { icon: n.avatar || '👤', size: 32, className: n.status === 'dead' ? 'grayscale' : '' })}</div>
       <div class="npc-info" style="flex:1;min-width:0">
         <div style="display:flex;align-items:center;gap:4px">
           <span class="npc-name">${n.name}${isPartner ? ' 💕' : ''}</span>
@@ -236,7 +431,7 @@ export function updateRomanceUI() {
       ).join('');
       return `<div class="romance-card">
         <div class="romance-header">
-          <span class="romance-avatar">${r.avatar}</span>
+          <span class="romance-avatar">${renderAvatar(r.name, { icon: r.avatar || '💜', size: 32 })}</span>
           <span class="romance-name">${r.name}${r.petName ? ` (${r.petName})` : ''}</span>
           <span class="romance-stage ${r.stage}">${stageInfo.label}</span>
         </div>
@@ -271,7 +466,67 @@ export function updateRomanceUI() {
  */
 export function getActiveAllies() {
   return G.npcs.filter(n =>
-    (n.relation === 'ally' || n.relation === 'partner' || n.affinity >= 65) &&
+    n.recruitStage === 'permanent' &&
+    n.partyLocation === 'active' &&
+    (!n.status || n.status === 'alive') &&
     n.name && n.name.length > 0
   );
+}
+
+/**
+ * Renderiza el panel de party.
+ */
+export function updatePartyUI() {
+  const list = document.getElementById('party-list');
+  const reserveSection = document.getElementById('party-reserve-section');
+  const reserveList = document.getElementById('party-reserve-list');
+  const badge = document.getElementById('party-capacity-badge');
+  if (!list) return;
+
+  const summary = getPartySummary();
+  if (badge) badge.textContent = `${summary.active.length}/${summary.capacity}`;
+
+  if (summary.active.length === 0 && summary.reserve.length === 0) {
+    list.innerHTML = '<div style="color:var(--text3);font-size:0.65rem;font-style:italic;padding:4px">No tienes aliados permanentes...</div>';
+    if (reserveSection) reserveSection.style.display = 'none';
+    return;
+  }
+
+  const renderAlly = (npc, isReserve) => `
+    <div class="party-ally-row ${isReserve ? 'reserve' : ''}">
+      <div class="party-ally-avatar">${renderAvatar(npc.name, { icon: npc.avatar || '👤', size: 28 })}</div>
+      <div class="party-ally-info">
+        <div class="party-ally-name">${npc.name}${npc.status === 'injured' ? ' 🤕' : ''}</div>
+        <div class="party-ally-role">${npc.role || 'Aliado'} · Lealtad ${npc.loyalty || 0}%</div>
+      </div>
+      <div class="party-ally-actions">
+        <select class="party-order-select" onchange="window.setAllyDefaultOrderUI('${npc.name}', this.value)" title="Orden por defecto">
+          ${Object.values(ALLY_ORDERS).map(o => `
+            <option value="${o.id}" ${(npc.defaultOrder || 'balanced') === o.id ? 'selected' : ''}>${o.icon} ${o.name}</option>
+          `).join('')}
+        </select>
+        <button class="btn small" onclick="window.toggleAllyLocationUI('${npc.name}')">${isReserve ? 'Llamar' : 'Dejar'}</button>
+      </div>
+    </div>
+  `;
+
+  list.innerHTML = summary.active.map(npc => renderAlly(npc, false)).join('');
+
+  if (reserveSection && reserveList) {
+    if (summary.reserve.length > 0) {
+      reserveSection.style.display = 'block';
+      reserveList.innerHTML = summary.reserve.map(npc => renderAlly(npc, true)).join('');
+    } else {
+      reserveSection.style.display = 'none';
+    }
+  }
+
+  const synergy = refreshPartySynergy();
+  refreshCompatibility();
+  if (summary.active.length > 0) {
+    const synergyLine = document.createElement('div');
+    synergyLine.style.cssText = 'margin-top:6px;font-size:0.55rem;color:var(--text3);font-family:"JetBrains Mono",monospace';
+    synergyLine.textContent = describePartySynergy();
+    list.appendChild(synergyLine);
+  }
 }

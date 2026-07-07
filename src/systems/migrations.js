@@ -18,7 +18,7 @@
 //   7 — economía y facciones: reputation, factionPower
 // ═══════════════════════════════════════════════════════════
 
-import { STATE_SCHEMA_VERSION } from '../state.js';
+import { STATE_SCHEMA_VERSION, createCombatState } from '../state.js';
 
 /**
  * Detecta la versión de un guardado legacy.
@@ -74,16 +74,38 @@ function migrateV1ToV2(data) {
       misc: [],
     };
   }
-  // Mover consumibles planos del inventario legacy a consumables si aplica
+  // Migrar inventario legacy a inventory2 con clasificación inteligente
   if (Array.isArray(G.inventory)) {
-    const consumableIds = new Set((G.inventory2.consumables || []).map(c => c.id));
     for (const item of G.inventory) {
-      if (item && item.effect && !consumableIds.has(item.id)) {
-        G.inventory2.consumables.push({ ...item, qty: item.qty || 1 });
-        consumableIds.add(item.id);
+      if (!item) continue;
+      let category = 'misc';
+      if (item.slot === 'weapon') category = 'weapons';
+      else if (item.slot === 'armor') category = 'armors';
+      else if (item.slot === 'accessory') category = 'accessories';
+      else if (item.effect && ['heal','mp','bomb','antidote','buff'].includes(item.effect)) category = 'consumables';
+      else if (item.qty !== undefined && !item.slot && !item.effect) category = 'materials';
+      else if (item.quest || item.type === 'quest') category = 'questItems';
+
+      if (!Array.isArray(G.inventory2[category])) G.inventory2[category] = [];
+      if (category === 'consumables' || category === 'materials') {
+        const stack = G.inventory2[category].find(i => i.name === item.name && i.effect === item.effect && i.icon === item.icon);
+        if (stack) {
+          stack.qty = (stack.qty || 1) + (item.qty || 1);
+          continue;
+        }
       }
+      G.inventory2[category].push({ ...item, id: item.id || `mig_${Date.now()}_${Math.random().toString(36).slice(2,7)}` });
     }
+    G.inventory = [];
   }
+  // Asegurar todas las categorías existan
+  for (const key of ['weapons','armors','accessories','materials','consumables','questItems','misc']) {
+    if (!Array.isArray(G.inventory2[key])) G.inventory2[key] = [];
+  }
+  // Sets de equipo (Fase 5C)
+  if (!Array.isArray(G.equipmentSets)) G.equipmentSets = [];
+  while (G.equipmentSets.length < 3) G.equipmentSets.push(null);
+  if (G.equipmentSets.length > 3) G.equipmentSets = G.equipmentSets.slice(0, 3);
 
   // Party estructurada
   if (!G.party || typeof G.party !== 'object') {
@@ -91,7 +113,11 @@ function migrateV1ToV2(data) {
       active: Array.isArray(G.allies) ? [...G.allies] : [],
       reserve: [],
       compatibility: {},
+      synergy: {},
     };
+  }
+  if (!G.party.synergy || typeof G.party.synergy !== 'object') {
+    G.party.synergy = {};
   }
 
   // Campamento
@@ -182,11 +208,38 @@ function migrateV1ToV2(data) {
   G.dodgeResult = 'none';
   G.parryResult = 'none';
   G.defending = false;
+
+  // Estado avanzado de combate (Fase 2)
+  if (!G.combatState || typeof G.combatState !== 'object') {
+    G.combatState = createCombatState();
+  }
+  const cs = G.combatState;
+  if (typeof cs.comboCount !== 'number') cs.comboCount = 0;
+  if (typeof cs.comboHitMax !== 'number') cs.comboHitMax = 20;
+  if (typeof cs.maxComboCount !== 'number') cs.maxComboCount = 0;
+  if (typeof cs.recentActions !== 'object' || !Array.isArray(cs.recentActions)) cs.recentActions = [];
+  if (typeof cs.heroicActive !== 'boolean') cs.heroicActive = false;
+  if (typeof cs.heroicEnd !== 'number') cs.heroicEnd = 0;
+  if (typeof cs.sequenceProcs !== 'object' || !Array.isArray(cs.sequenceProcs)) cs.sequenceProcs = [];
+  if (typeof cs.allyOrders !== 'object' || Array.isArray(cs.allyOrders)) cs.allyOrders = {};
+  if (typeof cs.prepOpen !== 'boolean') cs.prepOpen = false;
+  if (!('tensionMoment' in G)) G.tensionMoment = null;
+  if (!('intimacyMode' in G)) G.intimacyMode = null;
+  if (!('lastEncounterDay' in G)) G.lastEncounterDay = -1;
+  if (!('lastEncounterZone' in G)) G.lastEncounterZone = null;
+
   G.isLoading = false;
   G.inFreeMode = false;
 
   // Arrays por seguridad
   if (!Array.isArray(G.npcs)) G.npcs = [];
+  // Fase 5D: campos de reclutamiento en NPCs legacy
+  for (const npc of G.npcs) {
+    if (!npc.recruitStage) npc.recruitStage = npc.relation === 'ally' ? 'interested' : 'unknown';
+    if (typeof npc.loyalty !== 'number') npc.loyalty = 0;
+    if (!npc.defaultOrder) npc.defaultOrder = 'balanced';
+    if (!['active','camp'].includes(npc.partyLocation)) npc.partyLocation = 'camp';
+  }
   if (!Array.isArray(G.romance)) G.romance = [];
   if (!Array.isArray(G.family)) G.family = [];
   if (!Array.isArray(G.keyChoices)) G.keyChoices = [];
@@ -429,6 +482,48 @@ function migrateV6ToV7(data) {
   }
   if (!G.worldState.factionPower || typeof G.worldState.factionPower !== 'object') {
     G.worldState.factionPower = {};
+  }
+
+  // Fase 8B — Aventurero Desde Cero
+  if (typeof G.guildRank !== 'string') G.guildRank = 'F';
+  if (typeof G.guildRankPoints !== 'number') G.guildRankPoints = 0;
+  if (!G.aventureroFlags || typeof G.aventureroFlags !== 'object') G.aventureroFlags = {};
+  if (!G.coliseumRecord || typeof G.coliseumRecord !== 'object') {
+    G.coliseumRecord = { wins: 0, losses: 0, currentTournament: null };
+  }
+
+  // Fase 8C — El Recipiente
+  if (typeof G.umbralCharge !== 'number') G.umbralCharge = 0;
+  if (!G.recipienteFlags || typeof G.recipienteFlags !== 'object') {
+    G.recipienteFlags = { acceptedEchoes: [], deniedEchoes: [], forjaDecision: null, tyrantRejected: false, ending: null };
+  }
+
+  // Fase 8D — ECO
+  if (!Array.isArray(G.ecos)) G.ecos = [];
+  if (!G.ecoFlags || typeof G.ecoFlags !== 'object') {
+    G.ecoFlags = { awakenedOrder: [], sealsResolved: [], sixthConfronted: false, ending: null };
+  }
+
+  // Fase 8E — Dios Roto
+  if (typeof G.divineFragments !== 'number') G.divineFragments = 0;
+  if (typeof G.divinePowerStability !== 'number') G.divinePowerStability = 20;
+  if (typeof G.divineBursts !== 'number') G.divineBursts = 0;
+  if (!G.diosRotoFlags || typeof G.diosRotoFlags !== 'object') {
+    G.diosRotoFlags = { fragments: [], factionInfluence: { justicieros_dios: 0, temerosos_dios: 0, exterminadores_dios: 0 }, confrontedSorvael: false, ending: null };
+  }
+
+  // Fase 8F — Cicatriz
+  if (typeof G.scars !== 'number') G.scars = 0;
+  if (typeof G.scarPower !== 'number') G.scarPower = 0;
+  if (!G.cicatrizFlags || typeof G.cicatrizFlags !== 'object') {
+    G.cicatrizFlags = { scarMemories: [], factionChoice: null, ending: null };
+  }
+
+  // Fase 8G — La Maldición Heredada
+  if (typeof G.curseDaysLeft !== 'number') G.curseDaysLeft = 21;
+  if (typeof G.curseProgress !== 'number') G.curseProgress = 0;
+  if (!G.maldicionFlags || typeof G.maldicionFlags !== 'object') {
+    G.maldicionFlags = { aliviosUsados: 0, reyConfrontado: false, sacrificios: 0, ending: null };
   }
 
   data.G = G;

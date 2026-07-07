@@ -1,22 +1,36 @@
 ﻿import { sendChat, sendPrompt, sendChatStream } from './ai/llmAdapter.js';
 import {
-  CLASSES, CLASS_SKILLS, SPEC_TREE, WORLD_SKILLS_POOL, TRANSFORMS_POOL
+  CLASSES, CLASS_SKILLS, SPEC_TREE, WORLD_SKILLS_POOL
 } from './data/classes.js';
 import { STORIES_DATA, STORY_CATEGORIES } from './data/stories.js';
 import {
   ROMANCE_STAGES, TIME_CYCLE, TIME_ICONS, TIME_LABELS, WEATHER_ICONS, WEATHER_LABELS,
   ECO_PERSONALITIES
 } from './data/world.js';
-import { TRANSFORM_CD } from './data/combat.js';
 import { Music } from './systems/audio.js';
-import { SAVE_KEY, storySaveKey, saveGame, loadGame, exportSave, importSave } from './systems/saveLoad.js';
-import { flash, flashTransform, showTransformName, getTransformColor, showNotif } from './ui/notifications.js';
+import { SAVE_KEY, storySaveKey, saveGame, exportSave, importSave } from './systems/saveLoad.js';
+import { flash, showNotif } from './ui/notifications.js';
+import {
+  activateTransform as _activateTransform,
+  deactivateCurrentTransform as _deactivateCurrentTransform,
+  unlockTransformation as _unlockTransformation,
+  updateTransformSidebar,
+  startTransformCooldown,
+  clearTransformCooldown,
+  activateTransformRealtime,
+  deactivateTransformRealtime,
+  handleTransformKey,
+} from './systems/transformations.js';
+import { updateScarUI, updateCurseUI, updateLoopUI, updateKisakiUI, updateAventureroUI, updateRecipienteUI, updateEcoUI, updateDivineUI } from './ui/storyPanels.js';
+import { renderAvatar } from './ui/avatarRenderer.js';
 import { extractPartialResponse } from './systems/narrative.js';
 import {
   logCombat, updateEnemyBar, updateEnemyStatusUI, showEnemyIntent,
   updateCombatItemButtons, updateCombatSkillButtons, showCombatToggleBar, hideCombatToggleBar,
   showAttackWarning, spawnDamageNumber, hitEnemyAvatar, shakePanel, stunEnemyAvatar,
-  toggleCombatNarrative, updateTransformUI
+  toggleCombatNarrative, updateTransformUI, renderStanceBar, updateStanceUI, updateCombatStateUI,
+  activateHeroicMomentUI, openCombatPrepOverlay, closeCombatPrepOverlay, closeCombatRankOverlay,
+  renderAllyOrderRow, useEnvironmentObjectUI, targetEnemyPartUI, setAllyOrderUI
 } from './ui/combatUI.js';
 import { applyEquipEffects, getEquipBonuses, getEquipEffects } from './systems/equipment.js';
 import {
@@ -26,25 +40,85 @@ import {
   updateRomanceUI,
   addFamilyMember,
   getActiveAllies,
+  updatePartyUI,
+  setAllyDefaultOrder,
+  setAllyLocation,
+  recruitStageAdvance,
+  getNPC,
 } from './controllers/partyController.js';
 import {
   getActiveZones, getActiveZone, getValidZones, getStartZone, discoverZone,
   renderMiniMap, renderMapFull, buildMapSVG, showMapZoneDetail,
-  setStartZoneForCurrentStory, initZoneStatus, travelTo, ZONES, ZONE_STATUS
+  setStartZoneForCurrentStory, travelTo
 } from './systems/world.js';
+import { ZONES } from './data/worldMap.js';
+import { ZONE_STATUS, initZoneStatus, fastTravelTo, canFastTravelTo, hasFastTravelUnlocked } from './controllers/mapController.js';
 import { skillCheck, formatSkillCheckResult } from './systems/skillChecks.js';
 import {
+  offerDirectorQuest,
+  acceptDirectorQuest,
+  declineDirectorQuest,
+  applyConsequences,
+} from './systems/directorEngine.js';
+import { rollEncounter, resolveEncounter } from './systems/encounterEngine.js';
+import {
+  advanceCalendarDay,
+  getCalendarSummary,
+  getCurrentSeason,
+} from './systems/worldCalendar.js';
+import {
+  INVENTORY_CATEGORIES,
+  initInventory2,
+  addItem,
+  findItem,
+  removeItem,
+  equipFromInventory,
+  unequipSlot,
+  useConsumable,
+  dropItem,
+  getItems,
+  getInventorySummary,
+  migrateLegacyInventory,
+} from './systems/inventoryManager.js';
+import {
+  MAX_SETS,
+  initEquipmentSets,
+  getEquipmentSet,
+  saveEquipmentSet,
+  loadEquipmentSet,
+  clearEquipmentSet,
+  getSetStatsPreview,
+} from './systems/equipmentSetManager.js';
+import { initAventureroStory } from './controllers/aventureroController.js';
+import { initRecipienteStory } from './controllers/recipienteController.js';
+import { initEcoStory } from './controllers/ecoController.js';
+import {
+  awakenEco,
+  tickEcoInterferenceCounter,
+  scheduleEcoInterference,
+  getInterferenceCandidates,
+} from './systems/ecoEchoSystem.js';
+import { initDiosRotoStory } from './controllers/diosRotoController.js';
+import { collectFragment, triggerDivineBurst } from './systems/divineFragmentSystem.js';
+import { initCicatrizStory } from './controllers/cicatrizController.js';
+import { addScar } from './systems/scarSystem.js';
+import { initMaldicionStory } from './controllers/maldicionController.js';
+import { advanceCurse, useRelief } from './systems/curseSystem.js';
+
+import {
   startCombat, beginBattle, endCombat, combatAction, useSkill, useCombatItem,
-  triggerAistairDeath, roll, stopEnemyLoop
+  triggerAistairDeath, roll, changeStance
 } from './controllers/combatController.js';
 
-import { G, createDefaultGameState, resetGameState, setGameState } from './state.js';
+import { G, createDefaultGameState } from './state.js';
 import {
   callNarrative,
   parseNarrativeResponse,
   getNarrativeErrorMessage,
   buildSystemPrompt,
+  predictConsequence,
 } from './controllers/narrativeController.js';
+import { continueGame, confirmNewGame, executeNewGame } from './controllers/gameController.js';
 import {
   initHousing,
   buyProperty,
@@ -93,9 +167,11 @@ import {
   getReputation,
   changeReputation,
   getEconomySummary,
+  getFactionTerritorySummary,
+  initFactionInfluence,
 } from './controllers/economyController.js';
 import { getFaction } from './data/factions.js';
-import { advanceWorld } from './controllers/worldEventsController.js';
+import { advanceWorld, getActiveEvents, generateWorldEvent, resolveEvent } from './controllers/worldEventsController.js';
 import {
   getWorldMemory,
   summarizeWorldMemory,
@@ -159,10 +235,20 @@ function applyStoryModifiers(storyId) {
   // Zona inicial según la historia — dinámica (mapa mundial unificado)
   initZoneStatus();
   initHousing();
-  initForge();
+
   initQuests();
   initEconomy();
+  initFactionInfluence();
   initWorldMemory();
+
+  // Inicialización específica de historias con sistemas propios
+  if (storyId === 'aventurero') initAventureroStory();
+  if (storyId === 'recipiente') initRecipienteStory();
+  if (storyId === 'eco') initEcoStory();
+  if (storyId === 'dios_roto') initDiosRotoStory();
+  if (storyId === 'cicatriz') initCicatrizStory();
+  if (storyId === 'maldicion') initMaldicionStory();
+
   const startZ = setStartZoneForCurrentStory();
   if (startZ) {
     G.discoveredZones = Array.from(new Set([startZ, ...(G.discoveredZones || [])]));
@@ -197,105 +283,7 @@ function applyStoryModifiers(storyId) {
 // TRANSFORMATIONS POOL
 // ─────────────────────────────────────
 
-function unlockTransformation(id) {
-  const t = TRANSFORMS_POOL[id];
-  if (!t) return;
-  if (G.transformations.find(x => x.id === id)) return; // already unlocked
-  G.transformations.push({ ...t, active: false });
-  showNotif(`¡Transformación desbloqueada: ${t.icon} ${t.name}!`, 'item');
-  flash('gold');
-  updateTransformUI();
-  updateTransformSidebar();
-}
 
-function activateTransform(id) {
-  // Deactivate current if any
-  if (G.activeTransform) {
-    deactivateCurrentTransform(false);
-  }
-  const t = G.transformations.find(x => x.id === id);
-  if (!t) return;
-  t.active = true;
-  G.activeTransform = id;
-
-  // Apply bonuses
-  G.str  += t.strBonus;
-  G.mag  += t.magBonus;
-  G.agi  += t.agiBonus;
-  G.vit  += t.vitBonus;
-  G.maxHp += t.hpBonus;
-  G.hp   = Math.min(G.hp + t.hpBonus, G.maxHp);
-  G.maxMp += t.mpBonus;
-  G.mp   = Math.min(G.mp + t.mpBonus, G.maxMp);
-
-  showNotif(`${t.icon} ${t.name} activada`, 'item');
-  addSystem(`🔥 [TRANSFORMACIÓN] ${t.icon} ${t.name} — ${t.desc}`);
-  updateUI();
-  updateTransformUI();
-  updateTransformSidebar();
-}
-
-function deactivateCurrentTransform(notify = true) {
-  const t = G.transformations.find(x => x.id === G.activeTransform);
-  if (!t) return;
-  t.active = false;
-
-  // Remove bonuses
-  G.str  = Math.max(1, G.str  - t.strBonus);
-  G.mag  = Math.max(1, G.mag  - t.magBonus);
-  G.agi  = Math.max(1, G.agi  - t.agiBonus);
-  G.vit  = Math.max(1, G.vit  - t.vitBonus);
-  G.maxHp = Math.max(1, G.maxHp - t.hpBonus);
-  G.hp   = Math.min(G.hp, G.maxHp);
-  G.maxMp = Math.max(1, G.maxMp - t.mpBonus);
-  G.mp   = Math.min(G.mp, G.maxMp);
-
-  G.activeTransform = null;
-  if (notify) {
-    showNotif(`${t.icon} ${t.name} desactivada`, 'item');
-    addSystem(`💨 [TRANSFORMACIÓN] ${t.icon} ${t.name} desactivada`);
-  }
-  updateUI();
-  updateTransformUI();
-  updateTransformSidebar();
-}
-
-function updateTransformSidebar() {
-  const list = document.getElementById('transform-list');
-  if (!list) return;
-  if (G.transformations.length === 0) {
-    list.innerHTML = '<div style="color:var(--text3);font-size:0.6rem;font-family:\'JetBrains Mono\',monospace;padding:4px 0">Ninguna desbloqueada aún</div>';
-  } else {
-  list.innerHTML = G.transformations.map(t => {
-    const isActive = G.activeTransform === t.id;
-    const poolData = TRANSFORMS_POOL[t.id] || t;
-    const color = poolData.color || 'var(--lavender)';
-    return `<div class="transform-card ${isActive ? 'active' : ''}" style="--tc:${color}">
-      <div class="transform-card-header">
-        <span class="transform-icon">${t.icon}</span>
-        <div>
-          <div class="transform-name">${t.name}</div>
-          ${isActive ? '<div class="transform-active-badge">ACTIVA</div>' : ''}
-        </div>
-      </div>
-      <div class="transform-desc">${t.desc}</div>
-      <div class="transform-stats">
-        ${t.strBonus ? `<span>STR +${t.strBonus}</span>` : ''}
-        ${t.magBonus ? `<span>MAG +${t.magBonus}</span>` : ''}
-        ${t.agiBonus ? `<span>AGI +${t.agiBonus}</span>` : ''}
-        ${t.vitBonus ? `<span>VIT +${t.vitBonus}</span>` : ''}
-        ${t.hpBonus  ? `<span style="color:var(--heal)">HP +${t.hpBonus}</span>` : ''}
-        ${t.mpBonus  ? `<span style="color:var(--mana)">MP +${t.mpBonus}</span>` : ''}
-      </div>
-      <button class="btn-transform-toggle ${isActive ? 'deactivate' : 'activate'}"
-        onclick="${isActive ? 'deactivateCurrentTransform()' : `activateTransform('${t.id}')`}">
-        ${isActive ? '⏹ Desactivar' : '▶ Activar'}
-      </button>
-    </div>`;
-  }).join('');
-  } // end else
-  if (typeof renderSpecTree === 'function') renderSpecTree();
-}
 
 function getUnlockedClassSkills() {
   const pool = CLASS_SKILLS[G.playerClass] || [];
@@ -316,6 +304,10 @@ function unlockNewLevelSkills() {
   updateSkillUI();
 }
 
+/**
+ * Aprende una habilidad mundial y la añade a la lista de habilidades del jugador.
+ * @param {string} skillId - ID de la habilidad en WORLD_SKILLS_POOL
+ */
 export function learnWorldSkill(skillId) {
   const sk = WORLD_SKILLS_POOL[skillId];
   if (!sk) return;
@@ -533,8 +525,10 @@ function useCombatSkillFromModal(skillId) {
 // ─────────────────────────────────────
 // INTRO
 // ─────────────────────────────────────
-let selectedClass = 'guerrero';
-let selectedStory = 'eco';
+/** @type {string} Clase seleccionada en la pantalla de inicio */
+export let selectedClass = 'guerrero';
+/** @type {string} Historia seleccionada en la pantalla de inicio */
+export let selectedStory = 'eco';
 
 // ─────────────────────────────────────
 // INTRO IMAGES (embedded base64)
@@ -552,7 +546,11 @@ const PROTO_IMGS = {};
 // ─────────────────────────────────────
 // INTRO NAVIGATION
 // ─────────────────────────────────────
-function goToStep(stepId) {
+/**
+ * Navega a un paso de la introducción (class/story selection screens).
+ * @param {string} stepId - ID del elemento del paso a mostrar
+ */
+export function goToStep(stepId) {
   document.querySelectorAll('.intro-step').forEach(s => s.style.display = 'none');
   const el = document.getElementById(stepId);
   if (el) { el.style.display = 'flex'; el.style.animation = 'none'; void el.offsetWidth; el.style.animation = ''; }
@@ -880,138 +878,6 @@ async function startGame() {
 // ─────────────────────────────────────
 // ECO & DIVINE UI
 // ─────────────────────────────────────
-function updateScarUI() {
-  const panel = document.getElementById('scar-panel');
-  if (!panel || G.storyId !== 'cicatriz') { if(panel) panel.style.display='none'; return; }
-  panel.style.display = 'block';
-  const countEl = document.getElementById('scar-count-display');
-  const warnEl  = document.getElementById('scar-warning');
-  if (countEl) countEl.textContent = G.scars;
-  if (warnEl) {
-    warnEl.textContent = G.scars >= 7 ? '⚠ El Coleccionista te rastrea' :
-                         G.scars >= 3 ? '⚠ Los cazadores te han notado' : '';
-  }
-}
-
-function updateCurseUI() {
-  const panel = document.getElementById('curse-panel');
-  if (!panel || G.storyId !== 'maldicion') { if(panel) panel.style.display='none'; return; }
-  panel.style.display = 'block';
-  const daysEl  = document.getElementById('curse-days-display');
-  const barEl   = document.getElementById('curse-bar');
-  if (daysEl) {
-    daysEl.textContent = G.curseDaysLeft;
-    daysEl.style.color = G.curseDaysLeft <= 7 ? '#c0392b' : G.curseDaysLeft <= 14 ? '#e67e22' : '#8e44ad';
-  }
-  if (barEl) barEl.style.width = G.curseProgress + '%';
-}
-
-function updateLoopUI() {
-  const panel = document.getElementById('loop-panel');
-  if (!panel || G.storyId !== 'rezero') { if(panel) panel.style.display='none'; return; }
-  panel.style.display = 'block';
-  const loopEl = document.getElementById('loop-count-display');
-  const cpEl   = document.getElementById('loop-checkpoint-display');
-  const memEl  = document.getElementById('loop-memories-list');
-  if (loopEl) loopEl.textContent = G.loopCount;
-  if (cpEl)   cpEl.textContent   = G.loopCheckpoint || '—';
-  if (memEl) {
-    if (G.loopMemories.length === 0) {
-      memEl.innerHTML = '<div class="loop-memory" style="opacity:0.5;font-style:italic">Sin muertes aún...</div>';
-    } else {
-      memEl.innerHTML = G.loopMemories.slice(-4).map((m, i) => {
-        const isLatest = i === Math.min(G.loopMemories.slice(-4).length - 1, 3);
-        return `<div class="loop-memory" style="${isLatest ? 'color:var(--crimson2);border-left-color:var(--crimson2)' : ''}">· ${m}</div>`;
-      }).join('');
-    }
-    // Indicador de arco actual
-    const arcLabel = G.chapter <= 1 ? '📍 Arco 1 — Capital Real' :
-                     G.chapter <= 2 ? '📍 Arco 2 — Mansión Roswaal' :
-                     G.chapter <= 3 ? '📍 Arco 3 — Selección Real' :
-                     G.chapter <= 4 ? '📍 Arco 4 — El Santuario' :
-                     G.chapter <= 5 ? '📍 Arco 5 — Priestella' : '📍 Arco 6+';
-    const arcEl = document.getElementById('rezero-arc-label');
-    if (arcEl) arcEl.textContent = arcLabel;
-  }
-}
-
-function updateKisakiUI() {
-  const panel = document.getElementById('kisaki-panel');
-  if (!panel || G.storyId !== 'kisaki') { if(panel) panel.style.display='none'; return; }
-  panel.style.display = 'block';
-  const plEl = document.getElementById('kisaki-player-lv');
-  const lrEl = document.getElementById('kisaki-lord-lv');
-  if (plEl) plEl.textContent = G.kisakiPlayerLv || G.level;
-  if (lrEl) lrEl.textContent = G.kisakiLordLv || 100;
-}
-
-function updateEcoUI() {
-  const panel = document.getElementById('eco-panel');
-  if (!panel) return;
-  panel.style.display = G.storyId === 'eco' ? 'block' : 'none';
-  if (G.storyId !== 'eco') return;
-
-  const ecoList = document.getElementById('eco-list');
-  const ecoCount = document.getElementById('eco-count');
-  if (ecoCount) ecoCount.textContent = G.ecos.length;
-
-  const ECO_SLOTS = [
-    { id:'kael', name:'Kael', icon:'⚔️', color:'#c0392b', trauma:'Aplastado por la bestia' },
-    { id:'lira', name:'Lira', icon:'🔮', color:'#9b72cf', trauma:'Traicionada y silenciada' },
-    { id:'sael', name:'Sael', icon:'🕯️', color:'#44bbff', trauma:'Terror a la oscuridad' },
-    { id:'vorn', name:'Vorn', icon:'🩸', color:'#ff6600', trauma:'Traicionado por el reino' },
-    { id:'sera', name:'Sera', icon:'🕊️', color:'#44ff88', trauma:'Silenciada antes de hablar' },
-    { id:'sexto', name:'El Sexto', icon:'👁️', color:'#d4af37', trauma:'Espejo del séptimo' },
-  ];
-
-  if (!ecoList) return;
-  ecoList.innerHTML = ECO_SLOTS.map((slot, i) => {
-    const awakened = G.ecos.find(e => e.id === slot.id);
-    if (awakened) {
-      return `<div class="eco-entry" style="border-color:${slot.color}20;color:${slot.color}">
-        <div class="eco-avatar" style="filter:drop-shadow(0 0 6px ${slot.color})">${slot.icon}</div>
-        <div class="eco-info">
-          <div class="eco-name" style="color:${slot.color}">${awakened.name}</div>
-          <div class="eco-trauma">${awakened.trauma}</div>
-          ${awakened.abilityName !== '—' ? `<div style="font-family:'JetBrains Mono',monospace;font-size:0.48rem;color:var(--text3);margin-top:1px">✦ ${awakened.abilityName}</div>` : ''}
-        </div>
-      </div>`;
-    } else {
-      return `<div class="eco-locked">
-        <span style="opacity:0.4">·</span>
-        <span style="opacity:0.35">${i+1}. ${slot.name} — durmiendo</span>
-      </div>`;
-    }
-  }).join('');
-}
-
-function updateDivineUI() {
-  const panel = document.getElementById('divine-panel');
-  if (!panel) return;
-  panel.style.display = G.storyId === 'dios_roto' ? 'block' : 'none';
-  if (G.storyId !== 'dios_roto') return;
-
-  const nameEl = document.getElementById('divine-name-display');
-  const stabilityBar = document.getElementById('divine-stability-bar');
-  const fragVal = document.getElementById('divine-fragments-val');
-  const burstLog = document.getElementById('divine-burst-log');
-
-  if (nameEl) nameEl.textContent = G.godName || '— Nombre Olvidado —';
-  if (fragVal) fragVal.textContent = G.divineFragments;
-  if (burstLog) burstLog.classList.toggle('visible', G.divineBursts > 0);
-
-  if (stabilityBar) {
-    const pct = G.divinePowerStability;
-    const color = pct < 30
-      ? 'linear-gradient(90deg,#c0392b,#e74c3c)'
-      : pct < 60
-        ? 'linear-gradient(90deg,#e67e22,var(--gold))'
-        : 'linear-gradient(90deg,var(--gold),#f0c040)';
-    stabilityBar.style.width = pct + '%';
-    stabilityBar.style.background = color;
-  }
-}
-
 // ─────────────────────────────────────
 // UI UPDATE
 // ─────────────────────────────────────
@@ -1026,10 +892,16 @@ function getClassTitle(classId, level) {
   return cls.label;
 }
 
+/** Actualiza todos los elementos de la interfaz: stats, zona, inventario, transformaciones, etc. */
 export function updateUI() {
   const cls = CLASSES[G.playerClass];
   document.getElementById('char-name').textContent = G.playerName;
   document.getElementById('char-class').textContent = `${cls.icon} ${getClassTitle(G.playerClass, G.level)}`;
+
+  const avatarWrap = document.getElementById('player-avatar-wrap');
+  if (avatarWrap) {
+    avatarWrap.innerHTML = renderAvatar(G.playerName, { playerClass: G.playerClass, size: 72, className: 'player-avatar' });
+  }
 
   // Bars
   const hpPct = Math.max(0, (G.hp / G.maxHp) * 100);
@@ -1058,16 +930,9 @@ export function updateUI() {
     return `<span class="status-tag ${type}">${s}</span>`;
   }).join('');
 
-  // Inventory
-  const inv = document.getElementById('inventory-list');
+  // Inventory (Fase 5A)
   document.getElementById('gold-val').textContent = G.gold;
-  if (G.inventory.length === 0) {
-    inv.innerHTML = '<li><span class="item-icon">👜</span> Vacío</li>';
-  } else {
-    inv.innerHTML = G.inventory.map((item, idx) =>
-      `<li onclick="openItemModal(${idx})" title="Ver detalle"><span class="item-icon">${item.icon || '📦'}</span> ${item.name || 'Objeto'}</li>`
-    ).join('');
-  }
+  renderInventoryUI();
 
   updateSkillUI();
   if (G.inCombat) updateCombatSkillButtons();
@@ -1079,12 +944,14 @@ export function updateUI() {
 
   // New system UIs
   updateNPCUI();
+  updatePartyUI();
   updateKeyChoicesUI();
   updateMoralityUI();
   updateEquipUI();
   updateTimeWeatherUI();
   updateRomanceUI();
   updateTransformSidebar();
+  renderSpecTree();
   updateSidebarConsumables();
   renderMiniMap();
   // Story-specific panels
@@ -1092,6 +959,11 @@ export function updateUI() {
   updateDivineUI();
   updateParallelWorldUI();
   updateAldricUI();
+  updateAventureroUI();
+  updateRecipienteUI();
+  // HUD timers (Fase 7B)
+  updateHUDTimers();
+
   // Actualizar hint de revelación
   const revealHint = document.getElementById('parallel-reveal-hint');
   if (revealHint && G.storyId === 'precio_reino') {
@@ -1112,10 +984,62 @@ export function updateUI() {
   updateCurseUI();
   updateLoopUI();
   updateKisakiUI();
+  updateAventureroUI();
   updateArcUI();
   updateAnchorsUI();
   updateWorldFlagsUI();
   updateMobileHUD();
+}
+
+// ─────────────────────────────────────
+// HUD TIMERS — Fase 7B
+// ─────────────────────────────────────
+function updateHUDTimers() {
+  const container = document.getElementById('hud-timers');
+  if (!container) return;
+
+  const currentDay = G.time?.day || 1;
+  const rows = [];
+
+  // Eventos de zona pendientes
+  const events = (G.worldState?.pendingEvents || []).filter(e => !e.resolved);
+  for (const ev of events) {
+    const daysLeft = (ev.expiresDay || currentDay) - currentDay;
+    if (daysLeft < 0) continue;
+    rows.push({
+      icon: ev.icon || '🌍',
+      label: ev.name,
+      daysLeft,
+      urgent: daysLeft <= 1,
+    });
+  }
+
+  // Misiones con plazo
+  for (const q of (G.quests?.secondary || [])) {
+    if (q.completed || q.failed || !q.deadlineDay) continue;
+    const daysLeft = q.deadlineDay - currentDay;
+    if (daysLeft < 0) continue;
+    rows.push({
+      icon: '📜',
+      label: q.title,
+      daysLeft,
+      urgent: daysLeft <= 1,
+    });
+  }
+
+  if (rows.length === 0) {
+    container.style.display = 'none';
+    container.innerHTML = '';
+    return;
+  }
+
+  container.style.display = 'flex';
+  container.innerHTML = rows.map(r => `
+    <div class="hud-timer-row ${r.urgent ? 'urgent' : ''}">
+      <span>${r.icon} ${r.label}</span>
+      <span>${r.daysLeft}d</span>
+    </div>
+  `).join('');
 }
 
 // ─────────────────────────────────────
@@ -1299,6 +1223,10 @@ function renderPartialResponse(raw) {
   return parts.join('');
 }
 
+/**
+ * Añade un mensaje de sistema al cuadro de historia.
+ * @param {string} text - Texto del mensaje del sistema
+ */
 export function addSystem(text) {
   const div = document.createElement('div');
   div.className = 'story-entry system';
@@ -1326,7 +1254,11 @@ function setSceneLabel(text) {
   document.getElementById('scene-label').textContent = `▸ ${text.toUpperCase()}`;
 }
 
-function scrollStory(targetEl) {
+/**
+ * Desplaza el contenedor de historia al fondo (o hasta un elemento específico).
+ * @param {HTMLElement} [targetEl] - Elemento opcional al que desplazar
+ */
+export function scrollStory(targetEl) {
   const box = document.getElementById('story-box');
   if (!box) return;
   // Siempre scroll al fondo — el cálculo con getBoundingClientRect
@@ -1347,6 +1279,10 @@ function setLoading(v) {
 // ─────────────────────────────────────
 // QUICK ACTIONS
 // ─────────────────────────────────────
+/**
+ * Establece los botones de acción rápida.
+ * @param {string[]} actions - Array de textos para los botones
+ */
 export function setQuickActions(actions) {
   const qa = document.getElementById('quick-actions');
   qa.innerHTML = actions.map(a =>
@@ -1529,6 +1465,8 @@ function initStoryPanels() {
   show('curse-panel',  G.storyId === 'maldicion');
   show('loop-panel',   G.storyId === 'rezero');
   show('kisaki-panel', G.storyId === 'kisaki');
+  show('aventurero-panel', G.storyId === 'aventurero');
+  show('recipiente-panel', G.storyId === 'recipiente');
 }
 
 // ─────────────────────────────────────
@@ -1549,6 +1487,12 @@ function processResponse(raw) {
   }
 
   const data = parsed.data;
+
+  // Razonamiento oculto de la IA (solo para depuración/director)
+  if (data.reasoning) {
+    G._lastReasoning = data.reasoning;
+    console.debug('[IA reasoning]', data.reasoning);
+  }
 
   // ── MEMORIA EMOCIONAL ──────────────────────────────────────
   // Flashback (antes de la narración principal — se inserta al principio)
@@ -1642,8 +1586,9 @@ function processResponse(raw) {
       name: data.newItem.name || 'Objeto Misterioso',
       icon: data.newItem.icon || '📦',
       desc: data.newItem.desc || '',
+      quest: true,
     };
-    G.inventory.push(safeItem);
+    addItem(safeItem);
     showNotif(`Obteniste: ${safeItem.name}`, 'item');
     Music.sfx('item');
     flash('gold');
@@ -1710,26 +1655,17 @@ function processResponse(raw) {
 
   // Transformation unlock
   if (data.newTransformation) {
-    unlockTransformation(data.newTransformation);
+    _unlockTransformation(data.newTransformation);
   }
 
   // ── ECO SYSTEM ──────────────────────────────────────────────
   if (data.ecoAwaken && G.storyId === 'eco') {
-    const eco = data.ecoAwaken;
-    if (eco && eco.id && !G.ecos.find(e => e.id === eco.id)) {
-      const ecoColors = { kael:'#c0392b', lira:'#9b72cf', sael:'#44bbff', vorn:'#ff6600', sera:'#44ff88', sexto:'#d4af37' };
-      const ecoIcons  = { kael:'⚔️', lira:'🔮', sael:'🕯️', vorn:'🩸', sera:'🕊️', sexto:'👁️' };
-      G.ecos.push({
-        id: eco.id,
-        name: eco.name || eco.id,
-        icon: eco.icon || ecoIcons[eco.id] || '💎',
-        trauma: eco.trauma || '—',
-        abilityName: eco.abilityName || '—',
-        color: eco.color || ecoColors[eco.id] || '#9b72cf',
-      });
-      showNotif(`👁️ Eco despertado: ${eco.name || eco.id}`, 'item');
+    const result = awakenEco(data.ecoAwaken);
+    if (result.ok) {
+      const eco = result.eco;
+      showNotif(`👁️ Eco despertado: ${eco.name}`, 'item');
       flash('gold');
-      addSystem(`✦ [ECO DESPERTADO] ${eco.icon || ''} ${eco.name} — Trauma: "${eco.trauma}"`);
+      addSystem(`✦ [ECO DESPERTADO] ${eco.icon} ${eco.name} — Trauma: "${eco.trauma}"`);
       updateEcoUI();
     }
   }
@@ -1749,24 +1685,24 @@ function processResponse(raw) {
   // ── DIOS ROTO SYSTEM ────────────────────────────────────────
   if (data.divineFragment && G.storyId === 'dios_roto') {
     const df = data.divineFragment;
-    G.divineFragments++;
-    G.divinePowerStability = Math.min(100, G.divinePowerStability + 8);
-    showNotif(`⚡ Fragmento divino: ${df.name}`, 'item');
-    flash('gold');
-    addSystem(`✦ [FRAGMENTO DIVINO] "${df.name}" — ${df.memory}`);
-    const mem = document.getElementById('divine-memories');
-    if (mem) {
-      const div = document.createElement('div');
-      div.className = 'divine-memory';
-      div.textContent = `"${df.memory}"`;
-      mem.appendChild(div);
+    const result = collectFragment(df);
+    if (result.ok) {
+      showNotif(`⚡ Fragmento divino: ${df.name}`, 'item');
+      flash('gold');
+      addSystem(`✦ [FRAGMENTO DIVINO] "${df.name}" — ${df.memory}`);
+      const mem = document.getElementById('divine-memories');
+      if (mem) {
+        const div = document.createElement('div');
+        div.className = 'divine-memory';
+        div.textContent = `"${df.memory}"`;
+        mem.appendChild(div);
+      }
+      updateDivineUI();
     }
-    updateDivineUI();
   }
   if (data.divineBurst && G.storyId === 'dios_roto') {
     const db = data.divineBurst;
-    G.divineBursts++;
-    G.divinePowerStability = Math.min(100, G.divinePowerStability + (db.stabilityGain || 3));
+    triggerDivineBurst(db);
     flash('gold');
     addSystem(`⚡ [PODER DESCONTROLADO] ${db.description}`);
     const bLog = document.getElementById('divine-burst-log');
@@ -1778,8 +1714,7 @@ function processResponse(raw) {
 
   // ── CICATRIZ: track deaths via status ──────────────────────
   if (G.storyId === 'cicatriz' && data.addStatus && data.addStatus.includes('Nueva Cicatriz')) {
-    G.scars++;
-    G.scarPower += 2;
+    addScar({ name: 'Nueva Cicatriz', description: 'Marcado por una muerte reciente.', powerBonus: 2 });
     showNotif(`🩸 Cicatriz #${G.scars} — Poder acumulado`, 'item');
     flash('crimson');
     updateScarUI();
@@ -1787,9 +1722,13 @@ function processResponse(raw) {
 
   // ── MALDICIÓN: time advance ─────────────────────────────────
   if (G.storyId === 'maldicion' && data.timeAdvance) {
-    G.curseDaysLeft = Math.max(0, G.curseDaysLeft - 3);
-    G.curseProgress = Math.min(100, Math.round((21 - G.curseDaysLeft) / 21 * 100));
+    advanceCurse(data.timeAdvance);
     if (G.curseDaysLeft <= 7) showNotif(`☠️ ${G.curseDaysLeft} días restantes`, 'item');
+    updateCurseUI();
+  }
+  if (G.storyId === 'maldicion' && data.curseRelief) {
+    const relief = data.curseRelief;
+    useRelief(relief.daysGained || 0, relief.costDesc || '');
     updateCurseUI();
   }
 
@@ -1939,7 +1878,539 @@ function processResponse(raw) {
     setQuickActions(['Luchar desde el suelo', 'Invocar última reserva de voluntad', 'Aceptar la derrota... por ahora']);
   }
 
+  // ── MOMENTOS DE TENSIÓN ────────────────────────────────────
+  if (data.tensionMoment && typeof data.tensionMoment === 'object' && data.tensionMoment.choices?.length) {
+    showTensionMoment(data.tensionMoment);
+    updateUI();
+    return; // pausa hasta que el jugador elija
+  }
+
+  // ── IA DIRECTORA: MISIONES Y CONSECUENCIAS ─────────────────
+  if (data.directorQuest && typeof data.directorQuest === 'object') {
+    showDirectorQuest(data.directorQuest);
+  }
+  if (data.consequences && Array.isArray(data.consequences)) {
+    const summary = applyConsequences(data.consequences);
+    if (summary.length) {
+      addSystem('Consecuencias aplicadas: ' + summary.slice(0, 4).join(' • '));
+    }
+  }
+
+  // ── ROMANCE ESTRUCTURADO: HITOS ────────────────────────────
+  if (data.romanceMilestone && typeof data.romanceMilestone === 'object') {
+    showRomanceMilestone(data.romanceMilestone);
+    updateUI();
+    return; // pausa hasta que el jugador cierre o abra diálogo íntimo
+  }
+
+  // ── EVENTOS DE ZONA (Fase 4B) ──────────────────────────────
+  if (data.worldEvent && typeof data.worldEvent === 'object') {
+    generateWorldEvent(data.worldEvent);
+    checkAndShowZoneEvent();
+  }
+
   updateUI();
+}
+
+// ─────────────────────────────────────
+// TENSION MOMENTS (Fase 3B)
+// ─────────────────────────────────────
+function canAffordTensionCost(cost) {
+  if (!cost) return true;
+  if (cost.hp && G.hp <= Math.abs(cost.hp)) return false;
+  if (cost.mp && G.mp < Math.abs(cost.mp)) return false;
+  if (cost.gold && G.gold < Math.abs(cost.gold)) return false;
+  if (cost.morality && (G.morality + cost.morality) < 0) return false;
+  if (cost.itemId) {
+    const item = G.consumables.find(c => c.id === cost.itemId);
+    if (!item || item.qty <= 0) return false;
+  }
+  return true;
+}
+
+function spendTimeHours(hours) {
+  if (!hours) return;
+  G.time.totalHours = (G.time.totalHours || 0) + hours;
+  const days = Math.floor(G.time.totalHours / 24);
+  if (days > 0) {
+    G.time.day = (G.time.day || 1) + days;
+    G.time.totalHours %= 24;
+  }
+  // sincronizar timeOfDay aproximado
+  const h = G.time.totalHours;
+  let tod = 'dia';
+  if (h >= 20 || h < 5) tod = 'noche';
+  else if (h >= 5 && h < 10) tod = 'amanecer';
+  else if (h >= 16 && h < 20) tod = 'atardecer';
+  G.timeOfDay = tod;
+  updateTimeWeatherUI();
+}
+
+function applyTensionCost(cost) {
+  if (!cost) return [];
+  const msgs = [];
+  if (cost.hp) {
+    G.hp = Math.max(0, Math.min(G.maxHp, G.hp - cost.hp));
+    msgs.push(`${cost.hp} HP`);
+  }
+  if (cost.mp) {
+    G.mp = Math.max(0, Math.min(G.maxMp, G.mp - cost.mp));
+    msgs.push(`${cost.mp} MP`);
+  }
+  if (cost.gold) {
+    G.gold = Math.max(0, G.gold - cost.gold);
+    msgs.push(`${cost.gold} oro`);
+  }
+  if (cost.morality) {
+    G.morality = Math.max(0, Math.min(100, G.morality + cost.morality));
+    msgs.push(`${cost.morality} moralidad`);
+  }
+  if (cost.timeHours) {
+    spendTimeHours(cost.timeHours);
+    msgs.push(`${cost.timeHours}h`);
+  }
+  if (cost.itemId) {
+    const item = G.consumables.find(c => c.id === cost.itemId);
+    if (item) {
+      item.qty--;
+      if (item.qty <= 0) G.consumables = G.consumables.filter(c => c.qty > 0);
+      msgs.push(`1× ${item.name}`);
+    }
+  }
+  return msgs;
+}
+
+function formatTensionCost(cost) {
+  if (!cost) return [];
+  const out = [];
+  if (cost.hp) out.push(`-${cost.hp} HP`);
+  if (cost.mp) out.push(`-${cost.mp} MP`);
+  if (cost.gold) out.push(`-${cost.gold} oro`);
+  if (cost.morality) out.push(`${cost.morality > 0 ? '+' : ''}${cost.morality} moral`);
+  if (cost.timeHours) out.push(`${cost.timeHours}h`);
+  if (cost.itemId) {
+    const item = G.consumables.find(c => c.id === cost.itemId);
+    out.push(`-1× ${item ? item.name : cost.itemId}`);
+  }
+  return out;
+}
+
+function renderTensionCost(cost) {
+  const parts = formatTensionCost(cost);
+  if (!parts.length) return '<span class="tension-cost affordable">Sin coste</span>';
+  return parts.map(p => `<span class="tension-cost ${canAffordTensionCost(cost) ? 'affordable' : 'unaffordable'}">${p}</span>`).join('');
+}
+
+function showTensionMoment(moment) {
+  G.tensionMoment = moment;
+  const overlay = document.getElementById('tension-moment-overlay');
+  const content = document.getElementById('tension-moment-content');
+  if (!overlay || !content) return;
+
+  content.innerHTML = `
+    <div class="tension-title">${escapeHtml(moment.title)}</div>
+    <div class="tension-description">${escapeHtml(moment.description).replace(/\n/g, '<br>')}</div>
+    <div class="tension-choices">
+      ${moment.choices.map(c => {
+        const affordable = canAffordTensionCost(c.cost);
+        return `
+          <button class="tension-choice ${affordable ? '' : 'disabled'}"
+                  ${affordable ? `onclick="resolveTensionMoment('${c.id}')"` : 'disabled'}>
+            <span class="tension-choice-text">${escapeHtml(c.text)}</span>
+            <span class="tension-choice-costs">${renderTensionCost(c.cost)}</span>
+            ${c.consequencePreview ? `<span class="tension-consequence">${escapeHtml(c.consequencePreview)}</span>` : ''}
+          </button>
+        `;
+      }).join('')}
+    </div>
+  `;
+  overlay.classList.add('active');
+  Music.setState('dramatic');
+}
+
+async function resolveTensionMoment(choiceId) {
+  const moment = G.tensionMoment;
+  if (!moment) return;
+  const choice = moment.choices.find(c => c.id === choiceId);
+  if (!choice) return;
+
+  if (!canAffordTensionCost(choice.cost)) {
+    addSystem('No puedes permitirte esa opción.');
+    return;
+  }
+
+  const overlay = document.getElementById('tension-moment-overlay');
+  if (overlay) overlay.classList.remove('active');
+
+  // Aplicar costes
+  const costMsgs = applyTensionCost(choice.cost);
+  if (costMsgs.length) addSystem(`Coste aplicado: ${costMsgs.join(', ')}`);
+
+  // Tirada de habilidad si aplica
+  let checkResult = null;
+  if (choice.skillCheck) {
+    const attr = choice.skillCheck.attribute;
+    const dc = choice.skillCheck.difficulty;
+    const statVal = G.stats[attr] || 0;
+    checkResult = performSkillCheck({ stat: statVal, dc, label: `Momento de Tensión (${attr.toUpperCase()})` });
+  }
+
+  // Enviar resultado a la IA y continuar narrativa
+  setLoading(true);
+  try {
+    let sysPrompt;
+    try { sysPrompt = buildSystemPrompt(); } catch(e) {
+      addStory(`[SystemPrompt Error: ${e.message}]`, 'system');
+      setLoading(false); return;
+    }
+    const resolution = `Momento de Tensión resuelto: "${choice.text}". ${checkResult ? `Tirada ${checkResult.success ? 'superada' : 'fallida'} (${checkResult.total} vs DC ${checkResult.dc}). ` : ''}${costMsgs.length ? `Costes: ${costMsgs.join(', ')}.` : 'Sin costes.'} Continúa la escena respetando el resultado y las consecuencias.`;
+    addStreamingEntry();
+    const result = await callNarrative({
+      userMsg: resolution,
+      systemPrompt: sysPrompt,
+      history: G.history,
+      onStream: (fullText) => updateStreamingEntry(fullText),
+    });
+    removeStreamingEntry();
+
+    if (!result.ok) {
+      addStory(getNarrativeErrorMessage(result.error), 'system');
+      setLoading(false);
+      G.tensionMoment = null;
+      return;
+    }
+
+    pushHistoryMessages(result.userMessage, result.assistantMessage);
+    G.tensionMoment = null;
+    processResponse(result.text);
+  } catch (e) {
+    removeStreamingEntry();
+    console.error('[resolveTensionMoment]', e);
+    addStory('⚠ El director no pudo continuar la escena.', 'system');
+    G.tensionMoment = null;
+  }
+  setLoading(false);
+}
+
+function closeTensionMomentOverlay() {
+  const overlay = document.getElementById('tension-moment-overlay');
+  if (overlay) overlay.classList.remove('active');
+}
+
+// Helper mínimo de escape
+function escapeHtml(str) {
+  if (str == null) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+window.resolveTensionMoment = resolveTensionMoment;
+window.closeTensionMomentOverlay = closeTensionMomentOverlay;
+
+// ─────────────────────────────────────
+// IA DIRECTORA: MISIONES Y CONSECUENCIAS (Fase 3C)
+// ─────────────────────────────────────
+function showDirectorQuest(questData) {
+  const overlay = document.getElementById('director-quest-overlay');
+  const content = document.getElementById('director-quest-content');
+  if (!overlay || !content) return;
+
+  offerDirectorQuest(questData);
+
+  const urgencyClass = (questData.urgency && (questData.urgency === 'alta' || questData.urgency === 'urgente')) ? `urgency-${questData.urgency}` : '';
+  const steps = Array.isArray(questData.suggestedSteps) && questData.suggestedSteps.length
+    ? `<ol class="director-quest-steps">${questData.suggestedSteps.map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ol>`
+    : '';
+
+  content.innerHTML = `
+    <div class="director-quest-hook">${escapeHtml(questData.hook).replace(/\n/g, '<br>')}</div>
+    <div class="director-quest-meta">
+      <span class="${urgencyClass}">Urgencia: ${escapeHtml(questData.urgency || 'media')}</span>
+      <span>Tipo: ${escapeHtml(questData.type)}</span>
+      ${questData.targetZone ? `<span>Zona: ${escapeHtml(questData.targetZone)}</span>` : ''}
+      ${questData.targetNPC ? `<span>NPC: ${escapeHtml(questData.targetNPC)}</span>` : ''}
+      ${questData.rewardPreview ? `<span>Recompensa: ${escapeHtml(questData.rewardPreview)}</span>` : ''}
+    </div>
+    ${questData.conditionDescription ? `<div style="font-size:0.72rem;color:var(--text3);margin-bottom:12px">${escapeHtml(questData.conditionDescription)}</div>` : ''}
+    ${steps}
+    <div class="director-quest-actions">
+      <button class="btn" onclick="handleDirectorQuestAccept()">Aceptar</button>
+      <button class="btn secondary" onclick="handleDirectorQuestDecline()">Rechazar</button>
+    </div>
+  `;
+  overlay.classList.add('active');
+}
+
+function handleDirectorQuestAccept() {
+  const result = acceptDirectorQuest();
+  const overlay = document.getElementById('director-quest-overlay');
+  if (overlay) overlay.classList.remove('active');
+  if (!result.ok) addSystem(result.reason || 'No se pudo aceptar la misión.');
+  updateUI();
+}
+
+function handleDirectorQuestDecline() {
+  declineDirectorQuest();
+  const overlay = document.getElementById('director-quest-overlay');
+  if (overlay) overlay.classList.remove('active');
+}
+
+window.handleDirectorQuestAccept = handleDirectorQuestAccept;
+window.handleDirectorQuestDecline = handleDirectorQuestDecline;
+
+// ─────────────────────────────────────
+// ROMANCE ESTRUCTURADO: HITOS Y DIÁLOGO ÍNTIMO (Fase 3D)
+// ─────────────────────────────────────
+function getRomance(name) {
+  if (!name || !Array.isArray(G.romance)) return null;
+  return G.romance.find(r => r.name.toLowerCase() === name.toLowerCase()) || null;
+}
+
+function showRomanceMilestone(data) {
+  const overlay = document.getElementById('romance-milestone-overlay');
+  const content = document.getElementById('romance-milestone-content');
+  if (!overlay || !content) return;
+
+  addOrUpdateRomance({
+    name: data.npcName,
+    avatar: data.avatar,
+    affectionChange: data.affectionChange || 0,
+    milestone: data.milestone,
+  });
+
+  // Avance de reclutamiento por hito romántico (Fase 5D)
+  recruitStageAdvance(data.npcName, { type: 'intimate', value: data.affectionChange || 15 });
+
+  const r = getRomance(data.npcName);
+  if (r && Array.isArray(data.unlockedTopics)) {
+    r.unlockedTopics = [...new Set([...(r.unlockedTopics || []), ...data.unlockedTopics])];
+  }
+
+  const topics = Array.isArray(data.unlockedTopics) && data.unlockedTopics.length
+    ? `<div class="romance-milestone-topics">Temas desbloqueados: ${data.unlockedTopics.map(t => escapeHtml(t)).join(' • ')}</div>`
+    : '';
+
+  content.innerHTML = `
+    <div class="romance-milestone-avatar">${escapeHtml(data.avatar || '💜')}</div>
+    <div class="romance-milestone-npc">${escapeHtml(data.npcName)}</div>
+    <div class="romance-milestone-stage">${escapeHtml(data.stage)}</div>
+    <div class="romance-milestone-title">${escapeHtml(data.milestone)}</div>
+    ${data.narration ? `<div class="romance-milestone-narration">${escapeHtml(data.narration).replace(/\n/g, '<br>')}</div>` : ''}
+    ${topics}
+    <div class="director-quest-actions">
+      <button class="btn" onclick="openIntimateDialogue('${escapeHtml(data.npcName)}')">Hablar en privado</button>
+      <button class="btn secondary" onclick="closeRomanceMilestoneOverlay()">Continuar</button>
+    </div>
+  `;
+  overlay.classList.add('active');
+  Music.setState('romantic');
+}
+
+function closeRomanceMilestoneOverlay() {
+  const overlay = document.getElementById('romance-milestone-overlay');
+  if (overlay) overlay.classList.remove('active');
+}
+
+function openIntimateDialogue(npcName, topics = null) {
+  if (!npcName) return;
+  const r = getRomance(npcName);
+  if (!r) {
+    addSystem(`No tienes una relación registrada con ${npcName}.`);
+    return;
+  }
+  G.intimacyMode = { npcName, startedAt: Date.now() };
+  closeRomanceMilestoneOverlay();
+
+  const overlay = document.getElementById('intimate-dialogue-overlay');
+  const title = document.getElementById('intimate-dialogue-title');
+  const log = document.getElementById('intimate-dialogue-log');
+  const topicsEl = document.getElementById('intimate-topics');
+  if (!overlay || !title || !log || !topicsEl) return;
+
+  title.innerHTML = `💬 Conversación íntima con ${escapeHtml(r.name)} ${r.petName ? `<span style="font-size:0.7rem;color:var(--text3)">(${escapeHtml(r.petName)})</span>` : ''}`;
+  log.innerHTML = `<div class="msg-npc">${escapeHtml(r.name)} te mira. Los dos sabéis que esta conversación es diferente.</div>`;
+
+  const unlocked = r.unlockedTopics || [];
+  const allTopics = [
+    { id: 'pasado', label: 'Pasado', locked: !unlocked.includes('pasado') },
+    { id: 'miedos', label: 'Miedos', locked: !unlocked.includes('miedos') },
+    { id: 'familia', label: 'Familia', locked: !unlocked.includes('familia') },
+    { id: 'sentimientos', label: 'Sentimientos', locked: !unlocked.includes('sentimientos') },
+    { id: 'futuro', label: 'Futuro', locked: !unlocked.includes('futuro') },
+    { id: 'secretos', label: 'Secretos', locked: !unlocked.includes('secretos') },
+  ];
+  topicsEl.innerHTML = allTopics.map(t => `
+    <span class="intimate-topic ${t.locked ? 'locked' : ''}"
+          ${t.locked ? '' : `onclick="sendIntimateTopic('${t.id}', '${escapeHtml(t.label)}')"`}>
+      ${t.locked ? '🔒 ' : ''}${escapeHtml(t.label)}
+    </span>
+  `).join('');
+
+  overlay.classList.add('active');
+  const input = document.getElementById('intimate-input');
+  if (input) input.focus();
+}
+
+function closeIntimateDialogue() {
+  const overlay = document.getElementById('intimate-dialogue-overlay');
+  if (overlay) overlay.classList.remove('active');
+  G.intimacyMode = null;
+}
+
+async function sendIntimateMessage(customText = null) {
+  if (!G.intimacyMode) return;
+  const input = document.getElementById('intimate-input');
+  const text = customText || (input ? input.value.trim() : '');
+  if (!text) return;
+  if (input) input.value = '';
+
+  const log = document.getElementById('intimate-dialogue-log');
+  if (log) {
+    log.innerHTML += `<div class="msg-player">Tú: ${escapeHtml(text)}</div>`;
+    log.scrollTop = log.scrollHeight;
+  }
+
+  setLoading(true);
+  try {
+    const r = getRomance(G.intimacyMode.npcName);
+    const npcDesc = r
+      ? `${r.name} (${r.stage}), afinidad ${r.affection}/100, temas desbloqueados: ${(r.unlockedTopics || []).join(', ') || 'ninguno'}`
+      : G.intimacyMode.npcName;
+    const sysPrompt = buildSystemPrompt() + `
+
+[DIÁLOGO ÍNTIMO]
+Ahora interpretas exclusivamente a ${npcDesc}. Estás en una conversación privada e íntima con ${G.playerName}. No narras escenas externas ni acciones del jugador; solo respondes como el NPC, con tu voz, tus miedos y tus deseos. Los temas no desbloqueados pueden ser evadidos o abordados con cautela. Mantén coherencia con la etapa de relación.`;
+    const result = await callNarrative({
+      userMsg: text,
+      systemPrompt: sysPrompt,
+      history: G.history,
+    });
+
+    if (!result.ok) {
+      if (log) log.innerHTML += `<div class="msg-npc">[El NPC guarda silencio]</div>`;
+      setLoading(false);
+      return;
+    }
+
+    pushHistoryMessages(result.userMessage, result.assistantMessage);
+    const data = parseNarrativeResponse(result.text).data || {};
+
+    if (log) {
+      const reply = data.narration || result.text;
+      log.innerHTML += `<div class="msg-npc">${escapeHtml(reply)}</div>`;
+      log.scrollTop = log.scrollHeight;
+    }
+
+    if (data.romanceUpdate) {
+      addOrUpdateRomance(data.romanceUpdate);
+      if (data.romanceUpdate.affectionChange) {
+        recruitStageAdvance(G.intimacyMode.npcName, { type: 'dialogue', value: data.romanceUpdate.affectionChange });
+      }
+    }
+    if (data.consequences) {
+      const summary = applyConsequences(data.consequences);
+      if (summary.length) addSystem(summary.join(' • '));
+    }
+  } catch (e) {
+    console.error('[sendIntimateMessage]', e);
+    if (log) log.innerHTML += `<div class="msg-npc">[Algo interrumpe el momento]</div>`;
+  }
+  setLoading(false);
+}
+
+function sendIntimateTopic(topicId, label) {
+  sendIntimateMessage(`Hablemos de ${label.toLowerCase()}.`);
+}
+
+window.closeRomanceMilestoneOverlay = closeRomanceMilestoneOverlay;
+window.openIntimateDialogue = openIntimateDialogue;
+window.closeIntimateDialogue = closeIntimateDialogue;
+window.sendIntimateMessage = sendIntimateMessage;
+window.sendIntimateTopic = sendIntimateTopic;
+
+// ─────────────────────────────────────
+// EVENTOS DE ZONA (Fase 4B)
+// ─────────────────────────────────────
+function showZoneEventOverlay(event) {
+  const overlay = document.getElementById('zone-event-overlay');
+  const content = document.getElementById('zone-event-content');
+  if (!overlay || !content || !event) return;
+
+  const location = event.zoneName ? `${event.zoneName}${event.zoneId ? ` (${event.zoneId})` : ''}` : 'el mundo';
+  const expiresIn = event.expiresDay - (G.time?.day || 1);
+
+  content.innerHTML = `
+    <div class="zone-event-icon">${event.icon || '🌍'}</div>
+    <div class="zone-event-name">${escapeHtml(event.name)}</div>
+    <div class="zone-event-location">${escapeHtml(location)} · Expira en ${expiresIn} día${expiresIn !== 1 ? 's' : ''}</div>
+    <div class="zone-event-desc">${escapeHtml(event.desc).replace(/\n/g, '<br>')}</div>
+    <div class="zone-event-choices">
+      ${(event.choices || []).map(c => {
+        const affordable = canAffordEventChoice(c.cost);
+        return `
+          <button class="zone-event-choice ${affordable ? '' : 'disabled'}"
+                  ${affordable ? `onclick="resolveZoneEventChoice('${event.instanceId}', '${c.id}')"` : 'disabled'}>
+            <span class="zone-event-choice-text">${escapeHtml(c.text)}</span>
+            <span class="zone-event-choice-costs">${formatEventChoiceCost(c.cost)}</span>
+          </button>
+        `;
+      }).join('')}
+    </div>
+  `;
+  overlay.classList.add('active');
+}
+
+function canAffordEventChoice(cost) {
+  if (!cost) return true;
+  if (cost.hp && G.hp <= cost.hp) return false;
+  if (cost.mp && G.mp < cost.mp) return false;
+  if (cost.gold && G.gold < cost.gold) return false;
+  return true;
+}
+
+function formatEventChoiceCost(cost) {
+  if (!cost) return '<span class="tension-cost affordable">Sin coste</span>';
+  const parts = [];
+  if (cost.hp) parts.push(`-${cost.hp} HP`);
+  if (cost.mp) parts.push(`-${cost.mp} MP`);
+  if (cost.gold) parts.push(`-${cost.gold} oro`);
+  return parts.length
+    ? parts.map(p => `<span class="tension-cost ${canAffordEventChoice(cost) ? 'affordable' : 'unaffordable'}">${p}</span>`).join('')
+    : '<span class="tension-cost affordable">Sin coste</span>';
+}
+
+function resolveZoneEventChoice(instanceId, choiceId) {
+  const result = resolveEvent(instanceId, choiceId);
+  if (!result.ok) {
+    addSystem(result.reason || 'No se pudo resolver el evento.');
+    return;
+  }
+  const overlay = document.getElementById('zone-event-overlay');
+  if (overlay) overlay.classList.remove('active');
+  const choice = result.event.choices.find(c => c.id === choiceId);
+  if (choice?.narration) addStory(choice.narration, 'whisper');
+  updateUI();
+}
+
+function checkAndShowZoneEvent() {
+  const active = getActiveEvents();
+  if (active.length > 0) {
+    showZoneEventOverlay(active[0]);
+  }
+}
+
+window.resolveZoneEventChoice = resolveZoneEventChoice;
+
+// ═══════════════════════════════════════════════════════════
+// WORLD TICK HOOK
+// ═══════════════════════════════════════════════════════════
+function onWorldTick() {
+  // Tras avanzar el mundo, mostrar el evento más reciente si hay alguno pendiente
+  checkAndShowZoneEvent();
 }
 
 // ─────────────────────────────────────
@@ -1950,6 +2421,55 @@ async function sendAction() {
   const input = document.getElementById('player-input');
   const text = input.value.trim();
   if (!text) return;
+
+  // Comando /prediccion — consulta consecuencias sin mutar estado
+  if (text.toLowerCase().startsWith('/prediccion')) {
+    const query = text.slice('/prediccion'.length).trim();
+    if (!query) {
+      addSystem('Usa: /prediccion [acción que estás considerando]');
+      input.value = '';
+      return;
+    }
+    input.value = '';
+    setLoading(true);
+    try {
+      const result = await predictConsequence(query);
+      if (result.ok) {
+        addStory(`🔮 ¿Qué pasaría si ${query}?\n\n${result.prediction}`, 'whisper');
+        if (result.reasoning) {
+          console.debug('[Prediction reasoning]', result.reasoning);
+        }
+      } else {
+        addSystem(`⚠ No se pudo predecir: ${result.error}`);
+      }
+    } catch (e) {
+      addSystem('⚠ Error al consultar al director.');
+    }
+    setLoading(false);
+    return;
+  }
+
+  // Comando /hablar — abre diálogo íntimo con un NPC
+  if (text.toLowerCase().startsWith('/hablar')) {
+    const name = text.slice('/hablar'.length).trim();
+    input.value = '';
+    if (name) {
+      openIntimateDialogue(name);
+    } else if (G.intimacyMode) {
+      openIntimateDialogue(G.intimacyMode.npcName);
+    } else {
+      addSystem('Usa: /hablar [nombre del NPC]. También puedes abrirlo desde un hito romántico.');
+    }
+    return;
+  }
+
+  // Comando /completar — marca la historia actual como completada
+  if (text.toLowerCase().startsWith('/completar')) {
+    const ending = text.slice('/completar'.length).trim();
+    input.value = '';
+    completeStory(ending || undefined);
+    return;
+  }
 
   // Detectar si el jugador revela su nombre en esta acción
   if (!G.nameRevealed) {
@@ -2117,6 +2637,7 @@ document.addEventListener('keydown', function(e) {
     case 'KeyF': e.preventDefault(); combatAction('dodge');   break;
     case 'KeyT': e.preventDefault(); handleTransformKey();    break;
     case 'KeyS': e.preventDefault(); openCombatSkillsModal(); break;
+    case 'KeyH': e.preventDefault(); activateHeroicMomentUI(); break;
     case 'Space':
       e.preventDefault();
       if (!G.combatStarted && G.inCombat) beginBattle();
@@ -2332,6 +2853,10 @@ function checkSpecUnlock() {
 // ─────────────────────────────────────
 // XP / LEVELING
 // ─────────────────────────────────────
+/**
+ * Añade experiencia al jugador, aplicando multiplicadores y comprobando subidas de nivel.
+ * @param {number} amount - Cantidad base de XP
+ */
 export function gainXP(amount) {
   const actual = Math.floor(amount * (G.xpMult || 1.0));
   const xpFx = getEquipEffects().xpBonus;
@@ -2393,19 +2918,22 @@ function addConsumable(itemData) {
       qty: itemData.qty || 1,
     });
   }
+  // Fase 5A: también sincronizar con inventory2
+  addItem({
+    id: itemData.id || ('item_' + Date.now()),
+    name: itemData.name || 'Objeto',
+    icon: itemData.icon || '🧪',
+    effect: itemData.effect || 'heal',
+    value: itemData.value || 20,
+    qty: itemData.qty || 1,
+  });
   showNotif(`${itemData.icon||'🧪'} +${itemData.qty||1} ${itemData.name||'Objeto'}`, 'item');
   Music.sfx('item');
   updateCombatItemButtons();
   updateSidebarConsumables();
 }
 
-export function clearTransformCooldown() {
-  if (_transformCdTimer) { clearTimeout(_transformCdTimer); _transformCdTimer = null; }
-  document.querySelectorAll('.btn-transform').forEach(btn => {
-    btn.classList.remove('transform-cd-locked','transform-cd','transform-cd-shrink');
-  });
-}
-
+/** Limpia el cooldown de objeto fuera de combate. */
 export function clearItemOutCooldown() {
   if (_itemOutCdTimer) { clearTimeout(_itemOutCdTimer); _itemOutCdTimer = null; }
   _itemOutCdId = null;
@@ -2422,40 +2950,43 @@ function useItemOutOfCombat(itemId) {
     showNotif('⏳ Espera un momento...', 'system');
     return;
   }
-  const item = G.consumables.find(c => c.id === itemId);
-  if (!item || item.qty <= 0) return;
+  const found = findItem(itemId);
+  if (!found || found.category !== 'consumables') return;
+  const item = found.item;
 
-  item.qty--;
-  if (item.qty <= 0) G.consumables = G.consumables.filter(c => c.qty > 0);
+  if (item.effect === 'bomb') {
+    showNotif('💣 Solo puedes usar bombas en combate', 'system');
+    return;
+  }
+
+  const prevHp = G.hp;
+  const prevMp = G.mp;
+  const result = useConsumable(itemId);
+  if (!result.ok) {
+    addSystem(result.reason);
+    return;
+  }
 
   if (item.effect === 'heal') {
-    const prev = G.hp;
-    G.hp = Math.min(G.maxHp, G.hp + item.value);
-    const gained = G.hp - prev;
-    showNotif(`${item.icon} +${gained} HP`, 'item');
-    spawnDamageNumber(`+${gained}`, 'heal');
-    flash('heal');
-    Music.sfx('heal');
-    addSystem(`Usas ${item.icon} ${item.name} fuera de combate. Recuperas ${gained} HP.`);
+    const gained = G.hp - prevHp;
+    if (gained > 0) {
+      spawnDamageNumber(`+${gained}`, 'heal');
+      flash('heal');
+      Music.sfx('heal');
+      addSystem(`Usas ${item.icon} ${item.name} fuera de combate. Recuperas ${gained} HP.`);
+    }
   } else if (item.effect === 'mp') {
-    const prev = G.mp;
-    G.mp = Math.min(G.maxMp, G.mp + item.value);
-    const gained = G.mp - prev;
-    showNotif(`${item.icon} +${gained} MP`, 'item');
-    spawnDamageNumber(`+${gained} MP`, 'heal');
-    flash('heal');
-    Music.sfx('magic');
-    addSystem(`Usas ${item.icon} ${item.name} fuera de combate. Recuperas ${gained} MP.`);
+    const gained = G.mp - prevMp;
+    if (gained > 0) {
+      spawnDamageNumber(`+${gained}`, 'heal');
+      flash('heal');
+      Music.sfx('magic');
+      addSystem(`Usas ${item.icon} ${item.name} fuera de combate. Recuperas ${gained} MP.`);
+    }
   } else if (item.effect === 'antidote') {
-    const had = G.statusEffects.filter(s => s === 'Envenenado' || s === 'Maldito');
-    G.statusEffects = G.statusEffects.filter(s => s !== 'Envenenado' && s !== 'Maldito');
-    showNotif(`${item.icon} Antídoto aplicado`, 'item');
     spawnDamageNumber('✨ Curado', 'heal');
     Music.sfx('heal');
-    addSystem(`Usas ${item.icon} ${item.name}. ${had.length ? `Eliminas: ${had.join(', ')}.` : 'Ya estabas limpio de estados negativos.'}`);
-  } else if (item.effect === 'bomb') {
-    showNotif('💣 Solo puedes usar bombas en combate', 'system');
-    item.qty++; // devolver
+    addSystem(`Usas ${item.icon} ${item.name}. Estados negativos limpiados.`);
     return;
   }
 
@@ -2481,7 +3012,8 @@ function updateSidebarConsumables() {
   const list    = document.getElementById('sidebar-consumables-list');
   if (!section || !list) return;
 
-  const usable = G.consumables.filter(c => c.qty > 0);
+  initInventory2();
+  const usable = (G.inventory2.consumables || []).filter(c => c.qty > 0);
   if (usable.length === 0) {
     section.style.display = 'none';
     return;
@@ -2518,6 +3050,167 @@ function updateSidebarConsumables() {
 /* ─────────────────────────────────────────────────────────── */
 
 // ─────────────────────────────────────
+// INVENTORY UI (Fase 5A)
+// ─────────────────────────────────────
+let currentInventoryTab = 'weapons';
+
+function setInventoryTab(category) {
+  currentInventoryTab = category;
+  document.querySelectorAll('#inventory-tabs .inventory-tab').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.cat === category);
+  });
+  renderInventoryUI();
+}
+
+function renderInventoryUI() {
+  const list = document.getElementById('inventory-list');
+  const searchInput = document.getElementById('inventory-search');
+  if (!list) return;
+
+  const filterText = searchInput ? searchInput.value.trim().toLowerCase() : '';
+  const items = getItems(currentInventoryTab, filterText);
+
+  if (items.length === 0) {
+    list.innerHTML = `<li><span class="item-icon">👜</span> ${filterText ? 'Sin coincidencias' : 'Vacío'}</li>`;
+    return;
+  }
+
+  list.innerHTML = items.map(item => {
+    const qty = item.qty > 1 ? `<span class="item-qty">×${item.qty}</span>` : '';
+    const qualityColor = item.qColor || (item.quality && { common:'#aaaaaa', uncommon:'#2ecc71', rare:'#3498db', epic:'#9b59b6', legendary:'#f1c40f' }[item.quality]) || '#aaaaaa';
+    const qualityDot = item.quality ? `<span class="item-quality-dot" style="background:${qualityColor}"></span>` : '';
+    return `<li onclick="openItemModal('${item.id}')" title="Ver detalle">
+      <span class="item-icon">${item.icon || '📦'}</span>
+      <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${item.name || 'Objeto'}</span>
+      ${qualityDot}${qty}
+    </li>`;
+  }).join('');
+}
+
+function getItemActionButtons(item) {
+  const actions = [];
+  const category = item.category || classifyItem(item);
+
+  if (['weapon','armor','accessory'].includes(item.slot)) {
+    actions.push(`<button class="btn" onclick="equipItemFromModal()">Equipar</button>`);
+  }
+  if (category === 'consumables') {
+    actions.push(`<button class="btn" onclick="useItemFromModal()" ${G.inCombat ? 'disabled' : ''}>Usar</button>`);
+  }
+  actions.push(`<button class="btn secondary" onclick="dropItemFromModal()">Soltar</button>`);
+  return actions.join('');
+}
+
+function openItemModal(itemId) {
+  const found = findItem(itemId);
+  if (!found) return;
+  const { item } = found;
+  G._selectedItemId = itemId;
+
+  const modal = document.getElementById('item-modal');
+  document.getElementById('item-modal-icon').textContent = item.icon || '📦';
+  document.getElementById('item-modal-name').textContent = item.name || 'Objeto';
+
+  const descEl = document.getElementById('item-modal-desc');
+  const noDescEl = document.getElementById('item-modal-no-desc');
+  const actionsEl = document.getElementById('item-modal-actions');
+
+  let desc = item.desc || '';
+  if (item.slot && ['weapon','armor','accessory'].includes(item.slot)) {
+    const stat = item.stat ? item.stat.toUpperCase() : '';
+    desc += (desc ? '\n' : '') + `+${item.bonus || 0} ${stat}`;
+    if (item.quality) desc += ` · ${item.qLabel || item.quality}`;
+    const cmp = getComparisonText(item);
+    if (cmp) desc += `\n${cmp}`;
+  }
+  if (item.effect && item.value) {
+    desc += (desc ? '\n' : '') + `Efecto: ${item.effect} +${item.value}`;
+  }
+  if (item.qty > 1) {
+    desc += (desc ? '\n' : '') + `Cantidad: ${item.qty}`;
+  }
+
+  if (desc) {
+    descEl.style.display = 'block';
+    noDescEl.style.display = 'none';
+    descEl.innerHTML = escapeHtml(desc).replace(/\n/g, '<br>');
+  } else {
+    descEl.style.display = 'none';
+    noDescEl.style.display = 'block';
+  }
+
+  if (actionsEl) actionsEl.innerHTML = getItemActionButtons(item);
+  modal.classList.add('open');
+}
+
+function getComparisonText(item) {
+  if (!item.slot) return '';
+  const equipped = G.equipment[item.slot];
+  if (!equipped) return '(mejora: sin equipo actual)';
+  const diff = (item.bonus || 0) - (equipped.bonus || 0);
+  if (diff > 0) return `(+${diff} vs equipo actual)`;
+  if (diff < 0) return `(${diff} vs equipo actual)`;
+  return '(igual al equipo actual)';
+}
+
+function equipItemFromModal() {
+  const itemId = G._selectedItemId;
+  if (!itemId) return;
+  const result = equipFromInventory(itemId);
+  if (!result.ok) addSystem(result.reason);
+  closeItemModal();
+  updateUI();
+}
+
+function useItemFromModal() {
+  const itemId = G._selectedItemId;
+  if (!itemId) return;
+  const result = useConsumable(itemId);
+  if (!result.ok) addSystem(result.reason);
+  closeItemModal();
+  updateUI();
+}
+
+function dropItemFromModal() {
+  const itemId = G._selectedItemId;
+  if (!itemId) return;
+  dropItem(itemId);
+  closeItemModal();
+  updateUI();
+}
+
+function closeItemModal() {
+  document.getElementById('item-modal').classList.remove('open');
+  G._selectedItemId = null;
+}
+
+function useItemInNarrative() {
+  const modal = document.getElementById('item-modal');
+  const itemId = G._selectedItemId;
+  if (!itemId) { closeItemModal(); return; }
+  useItemFromModal();
+}
+
+window.setInventoryTab = setInventoryTab;
+window.openItemModal = openItemModal;
+window.closeItemModal = closeItemModal;
+window.useItemInNarrative = useItemInNarrative;
+window.equipItemFromModal = equipItemFromModal;
+window.useItemFromModal = useItemFromModal;
+window.dropItemFromModal = dropItemFromModal;
+
+// Helper mínimo de clasificación para items sin categoría
+function classifyItem(item) {
+  if (item.slot === 'weapon') return 'weapons';
+  if (item.slot === 'armor') return 'armors';
+  if (item.slot === 'accessory') return 'accessories';
+  if (item.effect && ['heal','mp','bomb','antidote','buff'].includes(item.effect)) return 'consumables';
+  if (item.qty !== undefined && !item.slot && !item.effect) return 'materials';
+  if (item.quest || item.type === 'quest') return 'questItems';
+  return 'misc';
+}
+
+// ─────────────────────────────────────
 // TAB SYSTEM
 // ─────────────────────────────────────
 function switchTab(tabId, btn) {
@@ -2531,8 +3224,17 @@ function switchTab(tabId, btn) {
 // ─────────────────────────────────────
 // OVERLAY PANELS
 // ─────────────────────────────────────
+let _lastFocusedBeforeOverlay = null;
+
 function openOverlay(id) {
-  document.getElementById(id).classList.add('active');
+  const el = document.getElementById(id);
+  if (!el) return;
+  _lastFocusedBeforeOverlay = document.activeElement;
+  el.classList.add('active');
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  const focusable = el.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+  if (focusable) focusable.focus();
   if (id === 'bestiary-overlay') renderBestiaryFull();
   if (id === 'journal-overlay') {
     renderJournalFull();
@@ -2553,7 +3255,15 @@ function openOverlay(id) {
   if (id === 'map-overlay') renderMapFull();
 }
 function closeOverlay(id) {
-  document.getElementById(id).classList.remove('active');
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.remove('active');
+  el.removeAttribute('role');
+  el.removeAttribute('aria-modal');
+  if (_lastFocusedBeforeOverlay && typeof _lastFocusedBeforeOverlay.focus === 'function') {
+    _lastFocusedBeforeOverlay.focus();
+    _lastFocusedBeforeOverlay = null;
+  }
 }
 
 /**
@@ -2921,6 +3631,7 @@ window.abandonQuestUI = function(questId) {
  */
 function openFactionsOverlay() {
   initEconomy();
+  initFactionInfluence();
   renderFactionsPanel();
   document.getElementById('factions-overlay').classList.add('active');
 }
@@ -2934,6 +3645,7 @@ function renderFactionsPanel() {
   if (!summaryEl || !listEl) return;
 
   const summary = getEconomySummary();
+  const territory = getFactionTerritorySummary();
   summaryEl.innerHTML = `
     <span>💰 Multiplicador de precios local: ${summary.currentZoneMult.toFixed(2)}×</span>
   `;
@@ -2949,6 +3661,8 @@ function renderFactionsPanel() {
     const power = summary.factionPower[f.id] || 50;
     const relation = rep >= 50 ? 'Aliada' : rep <= -50 ? 'Hostil' : 'Neutral';
     const relationColor = rep >= 50 ? '#2ecc71' : rep <= -50 ? '#c0392b' : '#aaaaaa';
+    const t = territory[f.id] || { total: 0, controlled: 0, contested: [] };
+    const controlPct = t.total ? Math.round((t.controlled / t.total) * 100) : 0;
 
     return `
       <div class="faction-card" style="padding:10px;background:var(--bg2);border:1px solid var(--border1);border-radius:6px">
@@ -2959,6 +3673,9 @@ function renderFactionsPanel() {
             <div style="font-size:0.55rem;color:var(--text3);margin-top:4px">
               Territorios: ${f.territories.join(', ') || 'ninguno'}
             </div>
+            <div style="font-size:0.55rem;color:var(--text3);margin-top:4px">
+              Control: ${t.controlled}/${t.total} zonas (${controlPct}%)${t.contested.length ? ` · ${t.contested.length} disputadas` : ''}
+            </div>
           </div>
           <div style="text-align:right;font-size:0.6rem">
             <div style="color:${relationColor}">${relation}</div>
@@ -2968,6 +3685,9 @@ function renderFactionsPanel() {
         </div>
         <div style="margin-top:6px;height:4px;background:rgba(255,255,255,0.1);border-radius:2px;overflow:hidden">
           <div style="width:${Math.max(0, Math.min(100, rep + 100) / 2)}%;height:100%;background:${relationColor}"></div>
+        </div>
+        <div style="margin-top:4px;height:3px;background:rgba(255,255,255,0.08);border-radius:2px;overflow:hidden">
+          <div style="width:${Math.max(0, Math.min(100, power))}%;height:100%;background:${f.color}"></div>
         </div>
       </div>
     `;
@@ -2991,6 +3711,7 @@ function openWorldMemoryOverlay() {
 function renderWorldMemoryPanel() {
   const summaryEl = document.getElementById('world-memory-summary');
   const listEl = document.getElementById('world-memory-list');
+  const filterEl = document.getElementById('world-memory-filter');
   if (!summaryEl || !listEl) return;
 
   const memory = getWorldMemory();
@@ -3001,9 +3722,15 @@ function renderWorldMemoryPanel() {
     ${memory.deadNpcs.length ? ` · 💀 ${memory.deadNpcs.length} NPCs muertos` : ''}
   `;
 
-  const events = (memory.events || []).slice().reverse();
+  const filter = filterEl ? filterEl.value : 'all';
+  let events = (memory.events || []).slice().reverse();
+  if (filter !== 'all') {
+    const types = filter.split('|');
+    events = events.filter(e => types.includes(e.type));
+  }
+
   if (events.length === 0) {
-    listEl.innerHTML = '<div style="color:var(--text3);font-size:0.7rem;text-align:center">El mundo aún no guarda recuerdos.</div>';
+    listEl.innerHTML = '<div style="color:var(--text3);font-size:0.7rem;text-align:center">No hay eventos de este tipo.</div>';
     return;
   }
 
@@ -3019,20 +3746,126 @@ function renderWorldMemoryPanel() {
 }
 
 window.openWorldMemoryOverlay = openWorldMemoryOverlay;
+window.renderWorldMemoryPanel = renderWorldMemoryPanel;
 
 /**
  * Viaje rápido desde el mapa (llamado por onclick en el SVG).
  * Refresca el mapa, la UI de estado y guarda.
  */
-window.gameTravelTo = function gameTravelTo(zoneId) {
+async function handleEncounterOutcome(outcome) {
+  if (!outcome || outcome.type === 'none') return;
+
+  if (outcome.type === 'combat' && outcome.combatData) {
+    addSystem(`⚔️ ${outcome.journalEntry || '¡Te emboscan!'}`);
+    startCombat({ ...outcome.combatData, type: 'combat_start' });
+    G.lastTurnWasCombat = true;
+    return;
+  }
+
+  if (outcome.type === 'chest') {
+    showChestOverlay(outcome);
+    return;
+  }
+
+  if (outcome.narration) {
+    addStory(outcome.narration, 'whisper');
+  }
+  if (outcome.journalEntry) {
+    addSystem(`🌍 ${outcome.journalEntry}`);
+  }
+  if (outcome.effects?.length) {
+    const fx = outcome.effects.map(e => {
+      if (e.type === 'gold') return `+${e.value} oro`;
+      if (e.type === 'hp') return `+${e.value} HP`;
+      if (e.type === 'xp') return `+${e.value} XP`;
+      if (e.type === 'material') return `+${e.qty}× ${e.id}`;
+      if (e.type === 'reputation') return `reputación ${e.faction}`;
+      return e.text || e.type;
+    }).join(', ');
+    showNotif(`${outcome.icon || '🌍'} Encuentro: ${fx}`, 'info');
+  }
+}
+
+function showChestOverlay(outcome) {
+  const overlay = document.getElementById('chest-overlay');
+  const content = document.getElementById('chest-content');
+  if (!overlay || !content) return;
+
+  const labels = { locked: 'cerrado', cursed: 'maldito', sealed: 'sellado' };
+  const lootHtml = outcome.loot?.length
+    ? outcome.loot.map(l => `<div class="chest-loot-item">${l.text}</div>`).join('')
+    : '<div class="chest-loot-item">Vacío</div>';
+
+  content.innerHTML = `
+    <div class="chest-icon">📦</div>
+    <div class="chest-title">Cofre ${labels[outcome.chestState] || 'encontrado'}</div>
+    <div class="chest-desc">${outcome.narration}</div>
+    <div class="chest-loot">
+      <div class="chest-loot-title">Contenido</div>
+      ${lootHtml}
+    </div>
+    <div style="text-align:center;margin-top:12px">
+      <button class="btn" onclick="closeChestOverlay()">Recoger</button>
+    </div>
+  `;
+  overlay.classList.add('active');
+}
+
+window.closeChestOverlay = function closeChestOverlay() {
+  const overlay = document.getElementById('chest-overlay');
+  if (overlay) overlay.classList.remove('active');
+};
+
+window.gameTravelTo = async function gameTravelTo(zoneId) {
   const result = travelTo(zoneId);
   if (!result.ok) {
     showNotif(result.reason || 'No puedes viajar allí.', 'system');
     return;
   }
-  renderMapFull();
-  renderMiniMap();
-  updateStatusBar();
+
+  await playSceneTransition({
+    hold: 300,
+    onMidpoint: () => {
+      renderMapFull();
+      renderMiniMap();
+      updateStatusBar();
+      updateEnvironmentEffects();
+    },
+  });
+
+  // Fase 4A: encuentros emergentes al viajar
+  const encounter = rollEncounter(zoneId, 'travel');
+  if (encounter) {
+    const outcome = resolveEncounter(encounter);
+    await handleEncounterOutcome(outcome);
+  }
+
+  saveGame();
+};
+
+window.fastTravelTo = async function fastTravelToWrapper(zoneId) {
+  const result = fastTravelTo(zoneId);
+  if (!result.ok) {
+    showNotif(result.reason || 'No puedes usar viaje rápido ahora.', 'system');
+    return;
+  }
+
+  await playSceneTransition({
+    hold: 300,
+    onMidpoint: () => {
+      renderMapFull();
+      renderMiniMap();
+      updateStatusBar();
+      updateEnvironmentEffects();
+    },
+  });
+
+  const encounter = rollEncounter(zoneId, 'travel');
+  if (encounter) {
+    const outcome = resolveEncounter(encounter);
+    await handleEncounterOutcome(outcome);
+  }
+
   saveGame();
 };
 
@@ -3051,7 +3884,7 @@ function addKeyChoice(text, consequence) {
   if (!text) return;
   G.keyChoices.push({ turn: G.turn, text, consequence: consequence || '' });
   if (G.keyChoices.length > 10) G.keyChoices.shift();
-  showNotif('⚖ Decisión registrada', 'lvl');
+  recordKeyChoice({ text, category: 'general' });
   updateKeyChoicesUI();
 }
 
@@ -3108,17 +3941,28 @@ function equipItem(slot, itemData) {
   const q = QUALITY[itemData.quality] || QUALITY.common;
   const finalBonus = Math.round((itemData.bonus || 2) * q.mult);
 
-  G.equipment[slot] = {
+  // Añadir al inventario categorizado primero (Fase 5A)
+  const fullItem = {
     name:    itemData.name,
     icon:    itemData.icon || (slot === 'weapon' ? '⚔️' : slot === 'armor' ? '🛡️' : '💍'),
+    slot,
     stat:    itemData.stat || (slot === 'weapon' ? 'str' : slot === 'armor' ? 'vit' : 'mag'),
     bonus:   finalBonus,
     quality: itemData.quality || 'common',
     qColor:  q.color,
     qLabel:  q.label,
     desc:    itemData.desc || null,
-    effect:  itemData.effect || null,   // e.g. {type:'crit',value:0.08} or {type:'mp_regen',value:3}
+    effect:  itemData.effect || null,
   };
+  const stored = addItem(fullItem);
+
+  // Si hay equipo previo, devolverlo al inventario
+  const prev = G.equipment[slot];
+  if (prev) addItem(prev);
+
+  // Equipar desde el inventario
+  removeItem(stored.id);
+  G.equipment[slot] = { ...stored };
 
   const qLabel = q.label !== 'Común' ? ` [${q.label}]` : '';
   showNotif(`${G.equipment[slot].icon} Equipado: ${itemData.name}${qLabel}`, 'item');
@@ -3218,7 +4062,92 @@ function updateEquipUI() {
 
   const totalEl = document.getElementById('equip-total-bonus');
   if (totalEl) totalEl.innerHTML = `+${total} stats${fxParts.length ? ' · <span style="color:#9b72cf">'+fxParts.join(' ')+'</span>' : ''}`;
+
+  renderEquipmentSetsUI();
 }
+
+// ─────────────────────────────────────
+// EQUIPMENT SETS UI (Fase 5C)
+// ─────────────────────────────────────
+function renderEquipmentSetsUI() {
+  initEquipmentSets();
+  const container = document.getElementById('equipment-sets-list');
+  if (!container) return;
+
+  const STAT_LABELS = { str: 'FUE', mag: 'MAG', agi: 'AGI', vit: 'VIT' };
+
+  container.innerHTML = Array.from({ length: MAX_SETS }).map((_, i) => {
+    const set = getEquipmentSet(i);
+    const hasSet = !!set;
+    const items = hasSet
+      ? ['weapon', 'armor', 'accessory'].map(slot => {
+          const item = set[slot];
+          return item ? `${item.icon} ${item.name}` : `<span style="opacity:0.5">—</span>`;
+        }).join(' · ')
+      : '<span style="opacity:0.5;font-style:italic">Vacío</span>';
+
+    const summary = hasSet
+      ? (() => {
+          const b = { str: 0, mag: 0, agi: 0, vit: 0 };
+          ['weapon', 'armor', 'accessory'].forEach(slot => {
+            const item = set[slot];
+            if (item?.stat && b[item.stat] !== undefined) b[item.stat] += item.bonus || 0;
+          });
+          const parts = Object.entries(b)
+            .filter(([, v]) => v !== 0)
+            .map(([k, v]) => `${STAT_LABELS[k]}+${v}`);
+          return parts.length ? parts.join(' ') : 'sin bonus';
+        })()
+      : '';
+
+    return `
+      <div class="equipment-set-row ${hasSet ? 'filled' : ''}">
+        <div class="equipment-set-header">
+          <span class="equipment-set-name">Set ${i + 1}</span>
+          <span class="equipment-set-summary">${summary}</span>
+        </div>
+        <div class="equipment-set-items">${items}</div>
+        <div class="equipment-set-actions">
+          <button class="btn small" onclick="window.saveEquipmentSetUI(${i})" title="Guardar equipo actual">💾 Guardar</button>
+          <button class="btn small ${hasSet ? '' : 'disabled'}" onclick="window.loadEquipmentSetUI(${i})" ${hasSet ? '' : 'disabled'}>⚔ Equipar</button>
+          <button class="btn small danger ${hasSet ? '' : 'disabled'}" onclick="window.clearEquipmentSetUI(${i})" ${hasSet ? '' : 'disabled'}>🗑 Borrar</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+window.saveEquipmentSetUI = function (index) {
+  const res = saveEquipmentSet(index);
+  if (!res.ok) { showNotif(res.reason, 'system'); return; }
+  renderEquipmentSetsUI();
+};
+window.loadEquipmentSetUI = function (index) {
+  const res = loadEquipmentSet(index);
+  if (!res.ok) { showNotif(res.reason, 'system'); return; }
+  updateEquipUI();
+};
+window.clearEquipmentSetUI = function (index) {
+  const res = clearEquipmentSet(index);
+  if (!res.ok) { showNotif(res.reason, 'system'); return; }
+  renderEquipmentSetsUI();
+};
+
+// ─────────────────────────────────────
+// PARTY UI HANDLERS (Fase 5D)
+// ─────────────────────────────────────
+window.setAllyDefaultOrderUI = function (npcName, orderId) {
+  const res = setAllyDefaultOrder(npcName, orderId);
+  if (!res.ok) showNotif(res.reason, 'system');
+};
+window.toggleAllyLocationUI = function (npcName) {
+  const npc = getNPC(npcName);
+  if (!npc) return;
+  const target = npc.partyLocation === 'active' ? 'camp' : 'active';
+  const res = setAllyLocation(npcName, target);
+  if (!res.ok) showNotif(res.reason, 'system');
+  else updatePartyUI();
+};
 
 // ─────────────────────────────────────
 // BESTIARY SYSTEM
@@ -3280,6 +4209,36 @@ function resolveWorldFlag(id, desc) {
 }
 
 /**
+ * Marca la historia actual como completada y muestra el resumen.
+ * @param {string} [ending]
+ */
+function completeStory(ending) {
+  if (!G.storyId) return;
+  const record = markStoryCompleted(G.storyId, ending || 'canon');
+  saveGame(true);
+
+  const overlay = document.getElementById('story-complete-overlay');
+  const titleEl = document.getElementById('story-complete-title');
+  const contentEl = document.getElementById('story-complete-content');
+  if (overlay && titleEl && contentEl) {
+    titleEl.textContent = `🌅 ${G.storyTitle || G.storyId} completada`;
+    contentEl.innerHTML = `
+      <div style="font-family:'Cinzel',serif;color:var(--gold);margin-bottom:8px">Final: ${escapeHtml(ending || 'canon')}</div>
+      <div style="font-size:0.7rem;color:var(--text3);margin-bottom:8px">Día ${G.time?.day || 1}</div>
+      <div style="font-size:0.7rem;color:var(--text2)">La memoria de esta historia queda grabada. Puedes empezar otra partida desde el menú.</div>
+    `;
+    overlay.classList.add('active');
+  }
+
+  addSystem(`🌅 Historia completada: ${G.storyTitle || G.storyId} (${ending || 'canon'})`);
+}
+
+window.closeStoryCompleteOverlay = function () {
+  const overlay = document.getElementById('story-complete-overlay');
+  if (overlay) overlay.classList.remove('active');
+};
+
+/**
  * Aplica comandos de WorldMemory devueltos por la IA.
  * Cada comando ya fue validado contra AI_RESPONSE_SCHEMA.
  */
@@ -3302,7 +4261,7 @@ function applyWorldMemoryCommands(commands) {
           if (cmd.factionId) markFactionStatus(cmd.factionId, 'fallen');
           break;
         case 'story_completed':
-          if (cmd.storyId) markStoryCompleted(cmd.storyId, cmd.ending || null);
+          if (cmd.storyId) completeStory(cmd.ending || 'canon');
           break;
         case 'key_choice':
           if (cmd.text) recordKeyChoice({ id: cmd.id, text: cmd.text, category: cmd.category || 'general' });
@@ -3372,6 +4331,7 @@ function addJournalEntry(text) {
 
 function renderJournalFull() {
   const list = document.getElementById('journal-full-list');
+  const statsEl = document.getElementById('journal-stats');
 
   // Agregar anchors al diario como entradas especiales
   const allEntries = [];
@@ -3405,15 +4365,33 @@ function renderJournalFull() {
     }));
   }
 
+  // Stats bar
+  if (statsEl) {
+    const counts = {
+      journal: allEntries.filter(e => e._type === 'journal').length,
+      anchor: allEntries.filter(e => e._type === 'anchor').length,
+      consequence: allEntries.filter(e => e._type === 'consequence').length,
+    };
+    statsEl.innerHTML = `
+      <span>✦ ${counts.journal} entradas</span>
+      <span>◈ ${counts.anchor} momentos</span>
+      <span>⚑ ${counts.consequence} consecuencias</span>
+    `;
+  }
+
+  // Actualizar botones de filtro
+  document.querySelectorAll('.journal-filter').forEach(btn => btn.classList.remove('active'));
+  const activeBtn = document.getElementById(`jf-${_journalFilter}`);
+  if (activeBtn) activeBtn.classList.add('active');
+
   // Aplicar filtro de tipo
-  const activeFilter = typeof _journalFilter !== 'undefined' ? _journalFilter : 'all';
-  const filtered = activeFilter === 'all' ? allEntries : allEntries.filter(e => e._type === activeFilter);
+  const filtered = _journalFilter === 'all' ? allEntries : allEntries.filter(e => e._type === _journalFilter);
 
   // Ordenar por turno
   filtered.sort((a, b) => (a.turn || 0) - (b.turn || 0));
 
   if (filtered.length === 0) {
-    list.innerHTML = '<div style="color:var(--text3);font-size:0.75rem;text-align:center;font-style:italic;padding:20px;line-height:1.8">Tu historia aún no ha dejado huella...<br><span style="font-size:0.6rem;opacity:0.5">Las decisiones que tomes, los momentos que te marquen,<br>y las consecuencias que lleguen — todo quedará aquí.</span></div>';
+    list.innerHTML = '<div class="journal-empty">No hay entradas de este tipo.</div>';
     return;
   }
 
@@ -3437,43 +4415,47 @@ function renderJournalFull() {
   };
 
   list.innerHTML = Object.entries(byChapter).map(([chap, entries]) => {
-    const entriesHTML = entries.map(e => {
+    const entriesHTML = entries.map((e, idx, arr) => {
+      const timeline = idx < arr.length - 1 ? '<div class="journal-timeline"></div>' : '';
       if (e._type === 'anchor') {
         const col = emotionColor[e.emotion] || 'var(--lavender)';
         const typeLabel = anchorTypeLabel[e.anchorType] || e.anchorType?.toUpperCase() || 'MOMENTO';
         return `
-          <div style="margin:8px 0;padding:8px 10px;border-left:3px solid ${col};background:rgba(255,255,255,0.03);border-radius:0 4px 4px 0;position:relative">
-            <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
-              <span style="font-family:'JetBrains Mono',monospace;font-size:0.5rem;color:${col};letter-spacing:0.08em">◈ ${typeLabel}</span>
-              ${e.npc ? `<span style="font-size:0.5rem;color:var(--text3)">— ${e.npc}</span>` : ''}
-              <span style="font-size:0.48rem;color:var(--text3);margin-left:auto">T${e.turn}</span>
+          <div class="journal-entry type-anchor" style="border-left-color:${col}">
+            ${timeline}
+            <div class="journal-anchor">
+              <div class="journal-anchor-label" style="color:${col}">◈ ${typeLabel}${e.npc ? ` — ${e.npc}` : ''} · T${e.turn}</div>
+              <div class="journal-anchor-quote">"${e.text}"</div>
+              <div class="journal-anchor-emotion" style="color:${col}">${e.emotion}</div>
             </div>
-            <div style="font-family:'Lora',serif;font-size:0.72rem;color:var(--text1);font-style:italic;line-height:1.5">"${e.text}"</div>
-            <div style="font-size:0.48rem;color:${col};margin-top:3px;opacity:0.7">${e.emotion}</div>
           </div>`;
       }
       if (e._type === 'consequence') {
         const col = e.flagValue === 'light' ? 'var(--mana)' : e.flagValue === 'dark' ? 'var(--crimson)' : 'var(--gold)';
         return `
-          <div style="margin:8px 0;padding:7px 10px;border:1px solid ${col};border-radius:4px;background:rgba(255,255,255,0.02)">
-            <div style="font-family:'JetBrains Mono',monospace;font-size:0.5rem;color:${col};margin-bottom:3px">↳ CONSECUENCIA — T${e.turn}</div>
-            <div style="font-size:0.68rem;color:var(--text2)">${e.text}</div>
+          <div class="journal-entry type-consequence">
+            ${timeline}
+            <div class="journal-consequence" style="border-color:${col}">
+              <div class="journal-consequence-label" style="color:${col}">↳ CONSECUENCIA — T${e.turn}</div>
+              <div class="journal-consequence-text">${e.text}</div>
+            </div>
           </div>`;
       }
       // Normal journal entry
       return `
-        <div class="journal-entry" style="margin:6px 0">
-          <div class="journal-text" style="font-size:0.72rem">${e.text}</div>
-          <div class="journal-time" style="font-size:0.5rem;color:var(--text3);margin-top:3px">${e.scene ? e.scene + ' · ' : ''}T${e.turn}</div>
+        <div class="journal-entry type-journal">
+          ${timeline}
+          <div class="journal-text">${e.text}</div>
+          <div class="journal-time">${e.scene ? e.scene + ' · ' : ''}T${e.turn}</div>
         </div>`;
     }).join('');
 
     return `
       <div style="margin-bottom:18px">
-        <div class="journal-chapter" style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
-          <div style="flex:1;height:1px;background:linear-gradient(90deg,transparent,var(--lavender)40)"></div>
-          <span style="font-size:0.62rem;color:var(--lavender);letter-spacing:0.06em;white-space:nowrap">${chap}</span>
-          <div style="flex:1;height:1px;background:linear-gradient(90deg,var(--lavender)40,transparent)"></div>
+        <div class="journal-chapter">
+          <div class="journal-chapter-line"></div>
+          <span class="journal-chapter-label">${chap}</span>
+          <div class="journal-chapter-line right"></div>
         </div>
         ${entriesHTML}
       </div>`;
@@ -3529,6 +4511,9 @@ function advanceTime() {
     G.time.totalHours = (G.time.totalHours || 0) + 6;
     // Eventos mundiales y cambios de facciones
     advanceWorld(0.25);
+    onWorldTick();
+    // Calendario, eventos programados y deadlines (Fase 4D)
+    advanceCalendarDay();
   }
 
   // Random weather change
@@ -3548,6 +4533,59 @@ function updateTimeWeatherUI() {
   document.getElementById('time-label').textContent = TIME_LABELS[G.timeOfDay] || G.timeOfDay;
   document.getElementById('weather-icon').textContent = WEATHER_ICONS[G.weather] || '☀️';
   document.getElementById('weather-label').textContent = WEATHER_LABELS[G.weather] || G.weather;
+
+  const season = getCurrentSeason();
+  const seasonIcon = document.getElementById('season-icon');
+  const seasonLabel = document.getElementById('season-label');
+  const calendarDay = document.getElementById('calendar-day');
+  if (seasonIcon) seasonIcon.textContent = season.icon;
+  if (seasonLabel) seasonLabel.textContent = season.label;
+  if (calendarDay) calendarDay.textContent = `Día ${G.time?.day || 1}`;
+
+  updateEnvironmentEffects();
+}
+
+// ─────────────────────────────────────
+// EFECTOS AMBIENTALES Y TRANSICIONES — Fase 7D
+// ─────────────────────────────────────
+function updateEnvironmentEffects() {
+  const overlay = document.getElementById('environment-overlay');
+  if (!overlay) return;
+
+  const classes = [];
+  if (G.timeOfDay === 'noche') classes.push('env-night');
+  else if (G.timeOfDay === 'amanecer') classes.push('env-dawn');
+  else if (G.timeOfDay === 'atardecer') classes.push('env-dusk');
+
+  if (G.weather === 'lluvia' || G.weather === 'tormenta') classes.push('env-rain');
+  else if (G.weather === 'nieve') classes.push('env-snow');
+  else if (G.weather === 'niebla') classes.push('env-fog');
+
+  overlay.className = classes.length ? `active ${classes.join(' ')}` : '';
+}
+
+/**
+ * Reproduce una transición de escena a negro.
+ * @param {object} [options]
+ * @param {number} [options.hold] ms que permanece en negro
+ * @param {() => void} [options.onMidpoint]
+ * @returns {Promise<void>}
+ */
+function playSceneTransition(options = {}) {
+  const overlay = document.getElementById('scene-transition-overlay');
+  if (!overlay) return Promise.resolve();
+
+  const hold = options.hold ?? 400;
+  return new Promise(resolve => {
+    overlay.classList.add('active');
+    setTimeout(() => {
+      if (typeof options.onMidpoint === 'function') options.onMidpoint();
+      setTimeout(() => {
+        overlay.classList.remove('active');
+        setTimeout(resolve, 600);
+      }, hold);
+    }, 600);
+  });
 }
 
 // ─────────────────────────────────────
@@ -3562,81 +4600,26 @@ function toggleFullscreen() {
 }
 document.addEventListener('fullscreenchange', () => {
   const btn = document.getElementById('btn-fullscreen');
-  if (btn) btn.textContent = document.fullscreenElement ? '✕⛶' : '⛶';
+  if (btn) btn.textContent = document.fullscreenElement ? 'EXIT' : 'FULL';
   if (btn) btn.title = document.fullscreenElement ? 'Salir de pantalla completa' : 'Pantalla completa';
 });
 
+function toggleCinematicMode() {
+  const app = document.getElementById('app');
+  if (!app) return;
+  app.classList.toggle('cinematic');
+  const isCinematic = app.classList.contains('cinematic');
+  const btn = document.getElementById('btn-cinematic');
+  if (btn) {
+    btn.textContent = isCinematic ? 'SALIR' : 'CINE';
+    btn.title = isCinematic ? 'Salir del modo cinematográfico' : 'Modo cinematográfico';
+    btn.setAttribute('aria-label', isCinematic ? 'Salir del modo cinematográfico' : 'Activar modo cinematográfico');
+  }
+}
+
 /* ── TRANSFORMACIONES EN TIEMPO REAL ─────────────────────── */
-let _transformCdTimer = null;
 
-function startTransformCooldown() {
-  // Bloquea todos los botones de transformación por TRANSFORM_CD ms
-  if (_transformCdTimer) clearTimeout(_transformCdTimer);
-  document.querySelectorAll('.btn-transform').forEach(btn => {
-    btn.classList.add('transform-cd-locked');
-    // Barra de cooldown: crece y luego se vacía
-    btn.style.setProperty('--transform-cd-dur', (TRANSFORM_CD / 1000) + 's');
-    btn.classList.add('transform-cd');
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        btn.classList.remove('transform-cd');
-        btn.classList.add('transform-cd-shrink');
-      });
-    });
-  });
-  _transformCdTimer = setTimeout(() => {
-    document.querySelectorAll('.btn-transform').forEach(btn => {
-      btn.classList.remove('transform-cd-locked', 'transform-cd', 'transform-cd-shrink');
-    });
-  }, TRANSFORM_CD);
-}
 
-// Wrapper que añade efectos en tiempo real a la activación existente
-function activateTransformRealtime(id) {
-  const btn = document.querySelector(`.btn-transform[data-transform-id="${id}"]`);
-  if (btn && btn.classList.contains('transform-cd-locked')) {
-    logCombat('⏳ Transformación en recarga...', 'log-info');
-    return;
-  }
-  const t = G.transformations.find(x => x.id === id);
-  if (!t) return;
-  const color = getTransformColor(t);
-  activateTransform(id);        // lógica original (stats, log, etc.)
-  flashTransform(color);
-  showTransformName(t.icon, t.name, color.replace('rgba', 'rgb').replace(/,[\d.]+\)/, ')'));
-  spawnDamageNumber(`${t.icon} ${t.name}`, 'crit');
-  if (G.inCombat) startTransformCooldown();
-}
-
-function deactivateTransformRealtime() {
-  const t = G.transformations.find(x => x.id === G.activeTransform);
-  if (!t) return;
-  const btn = document.querySelector(`.btn-transform[data-transform-id="${t.id}"]`);
-  if (btn && btn.classList.contains('transform-cd-locked')) {
-    logCombat('⏳ Transformación en recarga...', 'log-info');
-    return;
-  }
-  deactivateCurrentTransform(true);
-  flashTransform('rgba(100,100,130,0.18)');
-  spawnDamageNumber('💨 Desactivada', 'miss');
-  if (G.inCombat) startTransformCooldown();
-}
-
-// Tecla T — cicla transformaciones durante combate
-function handleTransformKey() {
-  if (!G.inCombat || !G.combatStarted) return;
-  if (G.transformations.length === 0) return;
-  const locked = document.querySelector('.btn-transform.transform-cd-locked');
-  if (locked) { logCombat('⏳ Transformación en recarga...', 'log-info'); return; }
-
-  if (G.activeTransform) {
-    // Si ya hay una activa, desactivar
-    deactivateTransformRealtime();
-  } else {
-    // Activar la primera disponible
-    activateTransformRealtime(G.transformations[0].id);
-  }
-}
 /* ─────────────────────────────────────────────────────────── */
 
 // Número flotante de daño/curación/miss sobre el panel de combate
@@ -4423,156 +5406,17 @@ function endFreeMode() {
 // ─────────────────────────────────────
 // SAVE / LOAD SYSTEM (saveLoad.js)
 // ─────────────────────────────────────
-function continueGame() {
-  const save = loadGame();
-  if (!save) return;
 
-  // Restaurar estado migrado y validado
-  setGameState(save.G);
-
-  // Asegurar que estructuras opcionales estén inicializadas tras carga
-  initHousing();
-  initZoneStatus();
-  initActivityState();
-  initForge();
-  initQuests();
-  initEconomy();
-  initWorldMemory();
-
-  // Asegurar que no queden estados de sesión bloqueantes
-  stopEnemyLoop();
-  G.isLoading = false;
-  G.inCombat = false;
-  G.combatStarted = false;
-  G.parryWindow = false;
-  G.inFreeMode = false;
-  G.enemy = null;
-  G.enemyLoopTimer = null;
-
-  // Retrocompatibilidad de campos de equipo (se mantienen hasta migración completa)
-  ['weapon', 'armor', 'accessory'].forEach(slot => {
-    const eq = G.equipment?.[slot];
-    if (eq && !eq.quality) { eq.quality = 'common'; eq.qColor = '#aaaaaa'; eq.qLabel = 'Común'; }
-    if (eq && !eq.desc) eq.desc = null;
-    if (eq && !eq.effect) eq.effect = null;
-  });
-
-  // Hide intro, show game
-  document.getElementById('intro-screen').style.display = 'none';
-  document.getElementById('app').style.display = 'flex';
-  initMobileLayout();
-
-  // Restore story
-  document.getElementById('story-content').innerHTML = save.storyHTML;
-  if (save.sceneLabel) document.getElementById('scene-label').textContent = save.sceneLabel;
-
-  // Ensure UI is interactive
-  document.getElementById('combat-panel').classList.remove('active');
-  document.getElementById('free-mode-overlay').classList.remove('active');
-  document.getElementById('player-input').disabled = false;
-  document.getElementById('player-input').placeholder = '¿Qué haces? Escribe en primera persona...';
-  document.getElementById('send-btn').disabled = false;
-  document.getElementById('loading-indicator').style.display = 'none';
-
-  Music.init();
-  Music.setState('calm', true);
-  updateUI();
-  scrollStory();
-
-  addSystem('↩ Partida cargada — continuando tu historia...');
-  showNotif('Partida restaurada', 'item');
-}
-
-function confirmNewGame() {
-  // Usar modal propio en lugar de confirm() nativo (que puede estar bloqueado en iframes)
-  showNewGameModal();
-}
-
-function showNewGameModal() {
-  // Eliminar modal previo si existe
-  const prev = document.getElementById('ng-modal');
-  if (prev) prev.remove();
-
-  const modal = document.createElement('div');
-  modal.id = 'ng-modal';
-  modal.style.cssText = `
-    position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:99999;
-    display:flex;align-items:center;justify-content:center;
-    font-family:'Crimson Text',serif;
-  `;
-  modal.innerHTML = `
-    <div style="background:#1a1410;border:1px solid rgba(180,120,60,0.4);border-radius:8px;
-                padding:28px 32px;max-width:340px;text-align:center;color:#c9b99a;">
-      <div style="font-size:1.15rem;margin-bottom:8px;color:#e8d5b0;">¿Nueva partida?</div>
-      <div style="font-size:0.85rem;color:#7a6a5a;margin-bottom:22px;line-height:1.5;">
-        Volverás al menú principal.<br>El progreso no guardado se perderá.
-      </div>
-      <div style="display:flex;gap:12px;justify-content:center;">
-        <button id="ng-cancel" style="padding:8px 20px;background:transparent;border:1px solid rgba(122,106,90,0.4);
-               border-radius:4px;color:#7a6a5a;cursor:pointer;font-family:inherit;font-size:0.9rem;">
-          Cancelar
-        </button>
-        <button id="ng-confirm" style="padding:8px 20px;background:rgba(192,57,43,0.2);border:1px solid rgba(192,57,43,0.5);
-               border-radius:4px;color:#e07060;cursor:pointer;font-family:inherit;font-size:0.9rem;">
-          Sí, volver al menú
-        </button>
-      </div>
-    </div>
-  `;
-  document.body.appendChild(modal);
-
-  document.getElementById('ng-cancel').onclick  = () => modal.remove();
-  document.getElementById('ng-confirm').onclick = () => { modal.remove(); executeNewGame(); };
-  modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
-}
-
-function executeNewGame() {
-  try {
-    // Stop game music
-    if (typeof Music !== 'undefined') {
-      Music.setState('calm', true);
-      setTimeout(() => { try { Music.startMenuMusic(); } catch(e){} }, 800);
-    }
-
-    // Reset full game state
-    resetGameState({
-      storyId: selectedStory || 'eco',
-      storyTitle: STORIES_DATA[selectedStory]?.title || 'ECO',
-      playerClass: selectedClass || 'guerrero',
-    });
-
-    // Clear story content
-    const sc = document.getElementById('story-content');
-    if (sc) sc.innerHTML = '';
-    const qb = document.getElementById('quick-actions');
-    if (qb) qb.innerHTML = '';
-
-    // Reset UI flags
-    document.getElementById('combat-panel')?.classList.remove('active');
-    document.getElementById('free-mode-overlay')?.classList.remove('active');
-    const inp = document.getElementById('player-input');
-    if (inp) { inp.disabled = false; inp.value = ''; }
-    const sendBtn = document.getElementById('send-btn');
-    if (sendBtn) sendBtn.disabled = false;
-    const li = document.getElementById('loading-indicator');
-    if (li) li.style.display = 'none';
-
-    // Switch screens
-    document.getElementById('app').style.display = 'none';
-    document.getElementById('intro-screen').style.display = 'flex';
-
-    // Go to story selector
-    goToStep('step-story');
-  } catch(err) {
-    console.error('Error en nueva partida:', err);
-    // Forzar reload como fallback
-    location.reload();
-  }
-}
 
 // Check for saved game on load — per-story saves shown on story cards
 window.addEventListener('DOMContentLoaded', () => {
-  // Nothing needed here; story cards show save state dynamically
+  // Enter en diálogo íntimo
+  const intimateInput = document.getElementById('intimate-input');
+  if (intimateInput) {
+    intimateInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') sendIntimateMessage();
+    });
+  }
 });
 
 // ═══════════════════════════════════════════════════════
@@ -4623,21 +5467,15 @@ async function runStoryAutonomousSystems() {
 
   // ── ECO INTERFERENCIA PROGRAMADA ──
   if (sid === 'eco' && G.ecos.length > 0) {
-    G.ecoTurnsSinceLastInterference = (G.ecoTurnsSinceLastInterference || 0) + 1;
-    // Si hay un Eco programado y llegó su turno
+    tickEcoInterferenceCounter();
     if (G.ecoScheduled && G.turn >= G.ecoScheduled.scheduledTurn) {
       await triggerEcoInterference(G.ecoScheduled.id);
-      G.ecoScheduled = null;
-      G.ecoTurnsSinceLastInterference = 0;
     } else if (!G.ecoScheduled && G.ecoTurnsSinceLastInterference >= 5) {
-      // Programar próxima interferencia en 2-4 turnos
       const delay = 2 + Math.floor(Math.random() * 3);
-      // Elegir Eco al azar entre los despertados, con peso hacia los conflictivos
-      const candidates = G.ecos.map(e => e.id);
-      // Vorn tiene doble probabilidad
+      const candidates = getInterferenceCandidates();
       if (candidates.includes('vorn')) candidates.push('vorn');
       const nextId = candidates[Math.floor(Math.random() * candidates.length)];
-      G.ecoScheduled = { id: nextId, scheduledTurn: G.turn + delay };
+      scheduleEcoInterference(nextId, delay);
     }
   }
 }
@@ -4803,6 +5641,7 @@ function updateParallelWorldUI() {
 // ──────────────────────────────────────────
 
 async function triggerEcoInterference(ecoId) {
+  const { clearEcoSchedule } = await import('./systems/ecoEchoSystem.js');
   const eco = G.ecos.find(e => e.id === ecoId);
   const persona = ECO_PERSONALITIES[ecoId];
   if (!eco || !persona) return;
@@ -4812,13 +5651,9 @@ async function triggerEcoInterference(ecoId) {
     .map(h => { try { return JSON.parse(h.content).narration; } catch { return ''; } })
     .filter(Boolean).join(' / ');
 
-  const prompt = `[ECO_INTERFERENCE — ${persona.name}]
-Eres ${persona.name}, una conciencia atrapada dentro del séptimo invocado. Tu voz: ${persona.voice}. Tu trauma: ${eco.trauma}.
-Contexto reciente de la historia: "${lastTurns || 'el jugador explora el mundo'}"
-
-Genera UNA línea de interferencia — máx 20 palabras — que ${persona.name} dice o susurra desde dentro. 
-Debe sonar como una voz interior, no como narración externa. Coherente con su personalidad y trauma.
-No uses comillas. No uses "digo" ni "susurra". Solo la línea directa.`;
+  const { buildInterferencePrompt } = await import('./systems/ecoEchoSystem.js');
+  const prompt = buildInterferencePrompt(ecoId, lastTurns);
+  if (!prompt) return;
 
   try {
     const line = (await sendPrompt(prompt, 80)).trim();
@@ -4830,6 +5665,8 @@ No uses comillas. No uses "digo" ni "susurra". Solo la línea directa.`;
 
     // Guardar interferencia en G
     G.ecoInterference = { ecoName: persona.name, description: line };
+    G.ecoScheduled = null;
+    G.ecoTurnsSinceLastInterference = 0;
     updateEcoUI();
 
     // Inyectar en historial
@@ -4841,6 +5678,7 @@ No uses comillas. No uses "digo" ni "susurra". Solo la línea directa.`;
   } catch(e) {
     console.warn('triggerEcoInterference error:', e);
   }
+  clearEcoSchedule();
 }
 
 async function fetchAldricNews(resultEl) {
@@ -4935,60 +5773,6 @@ REGLAS:
   }
 }
 
-// ─────────────────────────────────────
-// ITEM MODAL
-// ─────────────────────────────────────
-function openItemModal(idx) {
-  const item = G.inventory[idx];
-  if (!item) return;
-  const modal = document.getElementById('item-modal');
-  document.getElementById('item-modal-icon').textContent  = item.icon || '📦';
-  document.getElementById('item-modal-name').textContent  = item.name || 'Objeto';
-  document.getElementById('item-modal-desc').textContent  = item.desc || '';
-  const descEl = document.getElementById('item-modal-desc');
-  const noDescEl = document.getElementById('item-modal-no-desc');
-  if (item.desc) {
-    descEl.style.display   = 'block';
-    noDescEl.style.display = 'none';
-    descEl.textContent     = item.desc;
-  } else {
-    descEl.style.display   = 'none';
-    noDescEl.style.display = 'block';
-  }
-  // Store index for use action
-  modal.dataset.itemIdx = idx;
-  modal.classList.add('open');
-}
-
-function closeItemModal() {
-  document.getElementById('item-modal').classList.remove('open');
-}
-
-function useItemInNarrative() {
-  const modal = document.getElementById('item-modal');
-  const idx   = parseInt(modal.dataset.itemIdx);
-  const item  = G.inventory[idx];
-  if (!item) { closeItemModal(); return; }
-
-  closeItemModal();
-
-  // Build narrative prompt and send to AI
-  const prompt = `[ACCIÓN DEL JUGADOR] ${G.playerName} saca el objeto "${item.name}" ${item.icon || ''} y lo usa/examina. ${item.desc ? `El objeto dice: "${item.desc}"` : ''} Narra la reacción del entorno y las consecuencias de esta acción en la historia.`;
-
-  // Use the existing sendMessage flow by injecting into the input and firing
-  const input = document.getElementById('player-input');
-  if (input) {
-    input.value = `Uso/examino: ${item.name} ${item.icon || ''}`;
-  }
-
-  // Call sendAction with the enriched context
-  if (typeof sendAction === 'function') {
-    // Override next message with item context
-    G._pendingItemUse = prompt;
-    sendAction();
-  }
-}
-
 // ─────────────────────────────────────────────────────────
 // MOBILE NAVIGATION SYSTEM
 // ─────────────────────────────────────────────────────────
@@ -5078,13 +5862,19 @@ function mobileNavBadge(section) {
   if (btn && !btn.classList.contains('active')) btn.classList.add('has-update');
 }
 
-// Cerrar sidebar al presionar Escape
+// Atajos globales de accesibilidad
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') closeMobileSidebar();
+  // 'C' activa/desactiva modo cinematográfico (solo si no estamos escribiendo)
+  if (e.key.toLowerCase() === 'c' && document.activeElement?.tagName !== 'TEXTAREA' && document.activeElement?.tagName !== 'INPUT') {
+    e.preventDefault();
+    toggleCinematicMode();
+  }
 });
 
 // Inicializar visibilidad de elementos móvil/desktop al cargar
-function initMobileLayout() {
+/** Inicializa la visibilidad de elementos según si es dispositivo móvil o desktop. */
+export function initMobileLayout() {
   const isMob = _isMobile();
   const nav = document.getElementById('mobile-bottom-nav');
   const hud = document.querySelector('.mobile-hud');
@@ -5117,6 +5907,15 @@ function performSkillCheck(params) {
   }
 }
 window.performSkillCheck = performSkillCheck;
+
+/**
+ * Inicia la batalla desde la pantalla de preparación.
+ */
+function beginBattleFromPrep() {
+  closeCombatPrepOverlay();
+  beginBattle();
+}
+
 // También llamar cuando el juego inicia
 const _origStartGame = typeof startGame === 'function' ? startGame : null;
 
@@ -5149,17 +5948,48 @@ Object.assign(window, {
   openOverlay,
   toggleCombatNarrative,
   beginBattle,
+  beginBattleFromPrep,
   combatAction,
+  combatSetStance: changeStance,
+  activateHeroicMomentUI,
+  useEnvironmentObjectUI,
+  targetEnemyPartUI,
+  setAllyOrderUI,
+  openCombatPrepOverlay,
+  closeCombatPrepOverlay,
+  closeCombatRankOverlay,
   openCombatSkillsModal,
   useCombatSkillFromModal,
   useCombatItem,
   useItemOutOfCombat,
-  activateTransformRealtime,
-  deactivateTransformRealtime,
+  activateTransformRealtime: (id) => {
+    const t = G.transformations.find(x => x.id === id);
+    activateTransformRealtime(id);
+    if (t) {
+      addSystem(`🔥 [TRANSFORMACIÓN] ${t.icon} ${t.name} — ${t.desc}`);
+      updateUI();
+    }
+  },
+  deactivateTransformRealtime: () => {
+    const t = G.transformations.find(x => x.id === G.activeTransform);
+    deactivateTransformRealtime();
+    if (t) {
+      addSystem(`💨 [TRANSFORMACIÓN] ${t.icon} ${t.name} desactivada`);
+      updateUI();
+    }
+  },
   sendAction,
   mobileNav,
   handleKey,
   showMapZoneDetail,
+  // Party (Fase 5D)
+  setAllyDefaultOrderUI: window.setAllyDefaultOrderUI,
+  toggleAllyLocationUI: window.toggleAllyLocationUI,
+  recruitStageAdvance,
+  // Fase 6
+  completeStory,
+  // Fase 7
+  toggleCinematicMode,
   // Hogar y propiedades
   buyProperty,
   rentProperty,
@@ -5177,5 +6007,20 @@ Object.assign(window, {
   chooseSpec,
   openItemModal,
   quickAct,
-  deactivateCurrentTransform,
+  deactivateCurrentTransform: (notify = true) => {
+    const t = G.transformations.find(x => x.id === G.activeTransform);
+    _deactivateCurrentTransform(notify);
+    if (t && notify) {
+      addSystem(`💨 [TRANSFORMACIÓN] ${t.icon} ${t.name} desactivada`);
+    }
+    updateUI();
+  },
+  activateTransform: (id) => {
+    const t = G.transformations.find(x => x.id === id);
+    _activateTransform(id);
+    if (t) {
+      addSystem(`🔥 [TRANSFORMACIÓN] ${t.icon} ${t.name} — ${t.desc}`);
+    }
+    updateUI();
+  },
 });

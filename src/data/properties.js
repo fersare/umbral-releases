@@ -144,6 +144,15 @@ export const PROPERTY_UPGRADES = {
     effect: { type: 'defenseBonus', value: 20 },
     desc: 'Protege la propiedad de eventos hostiles y saqueos.',
   },
+  travel_portal: {
+    id: 'travel_portal',
+    name: 'Portal de viaje',
+    icon: '🌀',
+    cost: 1000,
+    type: 'any',
+    effect: { type: 'fastTravel', value: true },
+    desc: 'Desbloquea viaje rápido desde esta propiedad a cualquier zona descubierta.',
+  },
 };
 
 /**
@@ -169,7 +178,7 @@ export const PROPERTIES = {
     type: 'house',
     price: 1200,
     rent: 8,
-    upgrades: ['forge', 'study', 'storage', 'kitchen'],
+    upgrades: ['forge', 'study', 'storage', 'kitchen', 'travel_portal'],
     desc: 'Casa modesta cerca del templo. Buena para un invocado que planea quedarse.',
   },
   finca_bosque_ecos: {
@@ -201,12 +210,12 @@ export const PROPERTIES = {
     type: 'house',
     price: 800,
     rent: 6,
-    upgrades: ['forge', 'storage', 'kitchen', 'trophy_room'],
+    upgrades: ['forge', 'storage', 'kitchen', 'trophy_room', 'travel_portal'],
     desc: 'Paredes gruesas, techo de paja reparado, y espacio suficiente para un taller.',
   },
   cuarto_gremio: {
     id: 'cuarto_gremio',
-    zoneId: 'gremio_central',
+    zoneId: 'gremio_miredan',
     name: 'Camarote del Gremio',
     type: 'room',
     price: 200,
@@ -221,7 +230,7 @@ export const PROPERTIES = {
     type: 'house',
     price: 2500,
     rent: 18,
-    upgrades: ['forge', 'study', 'storage', 'kitchen', 'trophy_room'],
+    upgrades: ['forge', 'study', 'storage', 'kitchen', 'trophy_room', 'travel_portal'],
     desc: 'Una casa de ciudad con espacio para aliados y proyectos.',
   },
   granja_vaeldor: {
@@ -253,7 +262,7 @@ export const PROPERTIES = {
     type: 'house',
     price: 1800,
     rent: 12,
-    upgrades: ['study', 'storage', 'kitchen', 'trophy_room'],
+    upgrades: ['study', 'storage', 'kitchen', 'trophy_room', 'travel_portal'],
     desc: 'Una casa entre gente que te teme, te venera o quiere destruirte.',
   },
 

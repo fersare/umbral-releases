@@ -25,7 +25,7 @@ if (location.hostname === 'localhost' || location.protocol === 'file:') {
     .then((m) => m.checkOllamaStatus?.())
     .then((status) => {
       if (status) {
-        console.log(`[UMBRAL LLM] ${status.message}`);
+        console.debug(`[UMBRAL LLM] ${status.message}`);
       }
     })
     .catch(() => {

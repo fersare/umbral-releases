@@ -22,11 +22,13 @@ function toggleFullscreen() {
     document.exitFullscreen().catch(() => {});
   }
 }
-document.addEventListener('fullscreenchange', () => {
-  const btn = document.getElementById('btn-fullscreen');
-  if (btn) btn.textContent = document.fullscreenElement ? '✕⛶' : '⛶';
-  if (btn) btn.title = document.fullscreenElement ? 'Salir de pantalla completa' : 'Pantalla completa';
-});
+if (typeof document !== 'undefined') {
+  document.addEventListener('fullscreenchange', () => {
+    const btn = document.getElementById('btn-fullscreen');
+    if (btn) btn.textContent = document.fullscreenElement ? '✕⛶' : '⛶';
+    if (btn) btn.title = document.fullscreenElement ? 'Salir de pantalla completa' : 'Pantalla completa';
+  });
+}
 
 /* ── TRANSFORMACIONES EN TIEMPO REAL ─────────────────────── */
 let _transformCdTimer = null;
@@ -72,5 +74,48 @@ function showNotif(text, type = 'xp') {
   setTimeout(() => el.remove(), 3000);
 }
 
+/**
+ * Muestra un toast en el HUD.
+ * @param {string} title
+ * @param {string} [desc]
+ * @param {object} [options]
+ * @param {'world'|'quest'|'danger'|'success'|'info'} [options.type]
+ * @param {string} [options.icon]
+ * @param {number} [options.duration]
+ */
+function showToast(title, desc = '', options = {}) {
+  const container = document.getElementById('toast-container');
+  if (!container) return;
 
-export { flash, flashParry, flashTransform, showTransformName, getTransformColor, showNotif };
+  const ICONS = {
+    world: '🌍',
+    quest: '📜',
+    danger: '⚠️',
+    success: '✅',
+    info: 'ℹ️',
+  };
+  const type = options.type || 'info';
+  const icon = options.icon || ICONS[type] || ICONS.info;
+  const duration = options.duration || 5000;
+
+  const el = document.createElement('div');
+  el.className = `toast toast-${type}`;
+  el.innerHTML = `
+    <span class="toast-icon">${icon}</span>
+    <div class="toast-content">
+      <div class="toast-title">${title}</div>
+      ${desc ? `<div class="toast-desc">${desc}</div>` : ''}
+    </div>
+  `;
+  container.appendChild(el);
+
+  const remove = () => {
+    el.classList.add('hiding');
+    setTimeout(() => el.remove(), 300);
+  };
+
+  setTimeout(remove, duration);
+  el.addEventListener('click', remove);
+}
+
+export { flash, flashParry, flashTransform, showTransformName, getTransformColor, showNotif, showToast };

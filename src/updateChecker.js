@@ -110,6 +110,6 @@ export async function checkForUpdates() {
     }
   } catch (err) {
     // Silencioso: si no hay internet o el repo no existe, no molestamos.
-    console.log('[UpdateChecker] No se pudo verificar actualizaciones:', err.message);
+    console.debug('[UpdateChecker] No se pudo verificar actualizaciones:', err.message);
   }
 }

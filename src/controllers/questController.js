@@ -9,7 +9,10 @@
 import { G } from '../state.js';
 import { getQuestTemplate, QUEST_TYPES } from '../data/quests.js';
 import { showNotif } from '../ui/notifications.js';
-import { scaleQuestRewards, changeReputation, getFaction } from './economyController.js';
+import { scaleQuestRewards, changeReputation } from './economyController.js';
+import { setQuestDeadline } from '../systems/worldCalendar.js';
+import { recruitStageAdvance } from './partyController.js';
+import { addGuildRankPoints } from '../systems/guildRankSystem.js';
 
 /**
  * Inicializa el estado de misiones si es necesario.
@@ -74,6 +77,10 @@ export function acceptQuest(templateId) {
   if (G.quests.secondary.length >= maxSecondary) {
     return { ok: false, reason: 'Tienes demasiadas misiones secundarias activas.' };
   }
+
+  // Plazo por defecto según tipo y urgencia
+  const deadlineDays = { hunt: 8, gather: 10, escort: 6, explore: 12, investigate: 14, bounty: 9 }[quest.type] || 10;
+  setQuestDeadline(quest, deadlineDays);
 
   G.quests.secondary.push(quest);
   showNotif(`📜 Misión aceptada: ${quest.title}`, 'info');
@@ -192,6 +199,16 @@ export function completeQuest(questId) {
   G.quests.completed.push(quest);
   G.quests.secondary.splice(idx, 1);
   showNotif(`🎉 Recompensas: ${scaled.gold || 0}g, ${scaled.xp || 0} XP${scaled.reputation ? `, rep +${scaled.reputation}` : ''}`, 'gold');
+
+  if (G.storyId === 'aventurero') {
+    const points = Math.max(10, Math.round((scaled.xp || 0) / 5));
+    addGuildRankPoints(points, 'quest_complete');
+  }
+
+  if (quest.npcName) {
+    recruitStageAdvance(quest.npcName, { type: 'quest', value: scaled.reputation ? 10 + scaled.reputation : 15 });
+  }
+
   return { ok: true, rewards: scaled };
 }
 

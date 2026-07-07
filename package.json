@@ -5,14 +5,29 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "check": "node --check src/app.js && node --check src/main.js && node --check src/state.js && node --check src/systems/saveLoad.js && node --check src/systems/migrations.js && node --check src/systems/aiSchema.js && node --check src/systems/time.js && node --check src/systems/skillChecks.js && node --check src/systems/equipment.js && node --check src/controllers/narrativeController.js && node --check src/controllers/mapController.js && node --check src/controllers/housingController.js && node --check src/controllers/activitiesController.js && node --check src/controllers/forgeController.js && node --check src/controllers/questController.js && node --check src/controllers/economyController.js && node --check src/controllers/worldEventsController.js && node --check src/controllers/worldMemoryController.js && node --check src/controllers/combatController.js && node --check src/controllers/partyController.js && node --check src/data/worldMap.js && node --check src/data/properties.js && node --check src/data/activities.js && node --check src/data/forge.js && node --check src/data/quests.js && node --check src/data/factions.js && node --check src/combat/combat.js && node --check src/systems/world.js && node --check src/ui/mapRenderer.js && node --check src/ai/llmAdapter.js && node --check src/config/llm.js",
-    "test:migrations": "node tests/migrations.test.js",
+    "check": "node --check src/app.js && node --check src/main.js && node --check src/state.js && node --check src/systems/saveLoad.js && node --check src/systems/migrations.js && node --check src/systems/aiSchema.js && node --check src/systems/time.js && node --check src/systems/skillChecks.js && node --check src/systems/equipment.js && node --check src/systems/combatState.js && node --check src/systems/directorEngine.js && node --check src/systems/encounterEngine.js && node --check src/systems/worldCalendar.js && node --check src/systems/inventoryManager.js && node --check src/systems/lootEngine.js && node --check src/systems/equipmentSetManager.js && node --check src/systems/guildRankSystem.js && node --check src/systems/coliseumSystem.js && node --check src/systems/recipienteChargeSystem.js && node --check src/systems/ecoEchoSystem.js && node --check src/systems/divineFragmentSystem.js && node --check src/systems/scarSystem.js && node --check src/systems/curseSystem.js && node --check src/systems/balance.js && node --check src/systems/saveSchema.js && node --check src/systems/partySynergy.js && node --check src/data/lootTables.js && node --check src/data/storyTemplate.js && node --check src/data/stories.js && node --check src/data/aventureroNpcs.js && node --check src/data/aventureroEvents.js && node --check src/data/recipienteNpcs.js && node --check src/data/ecoNpcs.js && node --check src/data/diosRotoNpcs.js && node --check src/data/cicatrizNpcs.js && node --check src/data/maldicionNpcs.js && node --check src/controllers/narrativeController.js && node --check src/controllers/mapController.js && node --check src/controllers/housingController.js && node --check src/controllers/activitiesController.js && node --check src/controllers/forgeController.js && node --check src/controllers/questController.js && node --check src/controllers/economyController.js && node --check src/controllers/worldEventsController.js && node --check src/controllers/worldMemoryController.js && node --check src/controllers/combatController.js && node --check src/controllers/partyController.js && node --check src/controllers/aventureroController.js && node --check src/controllers/recipienteController.js && node --check src/controllers/ecoController.js && node --check src/controllers/diosRotoController.js && node --check src/controllers/cicatrizController.js && node --check src/controllers/maldicionController.js && node --check src/data/worldMap.js && node --check src/data/properties.js && node --check src/data/activities.js && node --check src/data/forge.js && node --check src/data/quests.js && node --check src/data/factions.js && node --check src/combat/combat.js && node --check src/systems/world.js && node --check src/ui/mapRenderer.js && node --check src/ui/combatUI.js && node --check src/ui/notifications.js && node --check src/systems/audio.js && node --check src/ai/llmAdapter.js && node --check src/config/llm.js",
+    "test": "vitest run",
+    "test:migrations": "vitest run tests/migrations.test.js",
+    "test:worldMemory": "vitest run tests/worldMemory.test.js",
+    "test:storyCycles": "vitest run tests/storyCycles.test.js",
+    "test:aventurero": "vitest run tests/aventurero.test.js",
+    "test:recipiente": "vitest run tests/recipiente.test.js",
+    "test:eco": "vitest run tests/eco.test.js",
+    "test:diosRoto": "vitest run tests/diosRoto.test.js",
+    "test:cicatriz": "vitest run tests/cicatriz.test.js",
+    "test:maldicion": "vitest run tests/maldicion.test.js",
+    "test:balance": "vitest run tests/balance.test.js",
+    "test:saveSchema": "vitest run tests/saveSchema.test.js",
+    "test:partySynergy": "vitest run tests/partySynergy.test.js",
+    "test:party": "vitest run tests/party.test.js",
+    "test:integration": "vitest run tests/integration.test.js",
     "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.11.4"
+    "@tauri-apps/cli": "^2.11.4",
+    "vitest": "^4.1.10"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.11.1"

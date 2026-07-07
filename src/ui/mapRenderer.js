@@ -12,10 +12,13 @@ import { ZONES, getZone } from '../data/worldMap.js';
 import {
   getDiscoveredZoneIds,
   canTravelTo,
+  canFastTravelTo,
+  hasFastTravelUnlocked,
   getTravelTimeCost,
   initZoneStatus,
   getZoneStateFor,
   ZONE_STATUS,
+  getDistance,
 } from '../controllers/mapController.js';
 
 const MAP_WIDTH = 100;
@@ -104,16 +107,25 @@ function renderZoneNode(z, entry, isFull, events) {
   const strokeWidth = isCurrent ? '0.6' : '0.3';
 
   const hasEvents = events && events.length > 0;
-  const isClickable = isFull && discovered;
+  const isClickable = discovered;
   const clickHandler = isClickable
-    ? `onclick="showMapZoneDetail('${z.id}')" style="cursor:pointer"`
+    ? `onclick="${isFull ? '' : "openOverlay('map-overlay');"}showMapZoneDetail('${z.id}')" style="cursor:pointer"`
     : '';
 
   const zoneLabel = discovered ? z.name : '???';
   const textSize = isFull ? '3.2' : '2.4';
   const textFill = isCurrent ? '#fff' : 'rgba(220,200,240,0.85)';
 
+  const tooltipLines = [
+    `${z.icon || '📍'} ${z.name}`,
+    `Peligro: ${'★'.repeat(z.danger || 1)}${'☆'.repeat(Math.max(0, 10 - (z.danger || 1)))}`,
+  ];
+  if (state.id !== 'safe') tooltipLines.push(`${state.icon} ${state.label}`);
+  if (hasEvents) tooltipLines.push('⚠ Evento activo');
+  const title = tooltipLines.join(' \u000A');
+
   let svg = `<g opacity="${opacity}" ${clickHandler}>`;
+  svg += `<title>${title}</title>`;
 
   if (isCurrent) {
     svg += `<circle cx="${z.x}" cy="${z.y}" r="${r + 2.5}" fill="none"
@@ -211,6 +223,13 @@ export function renderZoneInfo(zoneId, options = {}) {
        </button>`
     : '';
 
+  const fastTravelPossible = !isCurrent && canFastTravelTo(zoneId);
+  const fastTravelHTML = fastTravelPossible
+    ? `<button class="btn small" style="margin-top:4px;background:rgba(100,60,180,0.2);border-color:rgba(100,60,180,0.4)" onclick="window.fastTravelTo('${zoneId}')">
+        🌀 Viaje rápido (${50 + Math.round(getDistance(G.currentZone, zoneId) * 20)}g · 5 min)
+       </button>`
+    : '';
+
   const stateInfo = state.id !== 'safe'
     ? `<div style="font-size:0.55rem;color:${state.color};margin-top:4px">
         ${state.icon} ${state.label}: ${state.desc}
@@ -223,6 +242,7 @@ export function renderZoneInfo(zoneId, options = {}) {
   return `
     <div style="font-size:0.9rem;color:${z.color};margin-bottom:4px">${z.icon || '📍'} ${z.name}</div>
     ${isCurrent ? '<div style="font-size:0.55rem;color:#ffd700;margin-bottom:6px">◉ Ubicación actual</div>' : ''}
+    ${isCurrent && hasFastTravelUnlocked() ? '<div style="font-size:0.5rem;color:#a070e0;margin-bottom:4px">🌀 Portal activo — Viaje rápido disponible</div>' : ''}
     <div style="font-size:0.65rem;color:rgba(220,200,240,0.75);line-height:1.5;font-style:italic">${z.desc || ''}</div>
     <div style="font-size:0.55rem;color:rgba(180,160,200,0.6);margin-top:4px">
       Peligro: ${'★'.repeat(z.danger || 1)}${'☆'.repeat(Math.max(0, 10 - (z.danger || 1)))}
@@ -231,6 +251,7 @@ export function renderZoneInfo(zoneId, options = {}) {
     ${stateInfo}
     ${anchorHTML}
     ${travelHTML}
+    ${fastTravelHTML}
   `;
 }
 

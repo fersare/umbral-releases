@@ -2,6 +2,21 @@
 // MOTOR DE MUSICA PROCEDURAL
 // ═══════════════════════════════════════════════════════════
 
+/**
+ * Motor de música procedural. Genera música adaptativa por zona, hora, clima y estado del juego
+ * usando WebAudio API con síntesis en tiempo real (oscillators, percusión FM, pads, bajos, melodía).
+ * @type {{
+ *   init: () => void,
+ *   setState: (state: string, instant?: boolean) => void,
+ *   setVolume: (v: number) => void,
+ *   toggleMute: () => void,
+ *   isMuted: () => boolean,
+ *   sfx: (type: string) => void,
+ *   updateAmbientMusic: (zone: string, time: string, weather: string) => void,
+ *   startMenuMusic: () => void,
+ *   stopMenuMusic: () => void,
+ * }}
+ */
 export const Music = (() => {
   let ctx = null;
   let masterGain = null;
@@ -880,7 +895,7 @@ export const Music = (() => {
   function stopWeatherNodes() {
     thunderActive = false;
     weatherNodes.forEach(n => {
-      try { n.stop(); } catch(e) {}
+      try { n.stop(); } catch(e) { console.warn('[audio] error al detener nodo de clima:', e); }
     });
     weatherNodes = [];
   }
@@ -1348,59 +1363,94 @@ export const Music = (() => {
       });
     }
   }
-  // Escuchar cualquier interacción para desbloquear
-  ['touchstart','touchend','mousedown','keydown'].forEach(ev => {
-    document.addEventListener(ev, _unlockOnGesture, { passive: true, once: false });
-  });
 
-  // 2. visibilitychange: pausar/reanudar limpiamente
-  document.addEventListener('visibilitychange', () => {
-    if (!ctx) return;
-    if (document.hidden) {
-      // Pantalla apagada o cambio de app — suspender contexto
-      ctx.suspend();
-      stopScheduler();
-    } else {
-      // Regreso — reanudar y resincronizar scheduler
-      ctx.resume().then(() => {
-        if (currentState && currentState !== 'off' && !muted) {
-          // Resincronizar nextNoteTime con el tiempo actual real
-          nextNoteTime = ctx.currentTime + 0.05;
-          stepCount = 0;  // evitar salto de notas acumuladas
-          if (!schedulerTimer) {
-            schedulerTimer = setInterval(scheduler, INTERVAL);
+  // Los listeners siguientes solo tienen sentido en un entorno con AudioContext.
+  if (typeof document !== 'undefined' && typeof window !== 'undefined' && typeof window.AudioContext !== 'undefined') {
+    // Escuchar cualquier interacción para desbloquear
+    ['touchstart','touchend','mousedown','keydown'].forEach(ev => {
+      document.addEventListener(ev, _unlockOnGesture, { passive: true, once: false });
+    });
+
+    // 2. visibilitychange: pausar/reanudar limpiamente
+    document.addEventListener('visibilitychange', () => {
+      if (!ctx) return;
+      if (document.hidden) {
+        // Pantalla apagada o cambio de app — suspender contexto
+        ctx.suspend();
+        stopScheduler();
+      } else {
+        // Regreso — reanudar y resincronizar scheduler
+        ctx.resume().then(() => {
+          if (currentState && currentState !== 'off' && !muted) {
+            // Resincronizar nextNoteTime con el tiempo actual real
+            nextNoteTime = ctx.currentTime + 0.05;
+            stepCount = 0;  // evitar salto de notas acumuladas
+            if (!schedulerTimer) {
+              schedulerTimer = setInterval(scheduler, INTERVAL);
+            }
           }
+        });
+      }
+    });
+
+    // 3. pageshow/pagehide para bfcache en Safari móvil
+    window.addEventListener('pagehide', () => {
+      if (ctx) ctx.suspend();
+      stopScheduler();
+    });
+    window.addEventListener('pageshow', (e) => {
+      if (!ctx) return;
+      ctx.resume().then(() => {
+        if (currentState && currentState !== 'off' && !muted && !schedulerTimer) {
+          nextNoteTime = ctx.currentTime + 0.05;
+          stepCount = 0;
+          schedulerTimer = setInterval(scheduler, INTERVAL);
         }
       });
-    }
-  });
+    });
 
-  // 3. pageshow/pagehide para bfcache en Safari móvil
-  window.addEventListener('pagehide', () => {
-    if (ctx) ctx.suspend();
-    stopScheduler();
-  });
-  window.addEventListener('pageshow', (e) => {
-    if (!ctx) return;
-    ctx.resume().then(() => {
-      if (currentState && currentState !== 'off' && !muted && !schedulerTimer) {
+    // 4. watchdog: relanzar scheduler si murió por inactividad del sistema
+    setInterval(() => {
+      if (!ctx || !currentState || currentState === 'off' || muted) return;
+      if (ctx.state === 'running' && !schedulerTimer) {
+        // Scheduler murió sin que nadie lo note — relanzar
         nextNoteTime = ctx.currentTime + 0.05;
         stepCount = 0;
         schedulerTimer = setInterval(scheduler, INTERVAL);
       }
-    });
-  });
+    }, 3000);
+  }
 
-  // 4. Watchdog — detecta scheduler muerto cada 3s y lo relanza
-  setInterval(() => {
-    if (!ctx || !currentState || currentState === 'off' || muted) return;
-    if (ctx.state === 'running' && !schedulerTimer) {
-      // Scheduler murió sin que nadie lo note — relanzar
-      nextNoteTime = ctx.currentTime + 0.05;
-      stepCount = 0;
-      schedulerTimer = setInterval(scheduler, INTERVAL);
-    }
-  }, 3000);
-
-  return { init, setState, setVolume, toggleMute, isMuted, sfx, updateAmbientMusic, startMenuMusic, stopMenuMusic };
+  return {
+    /** Inicializa el contexto WebAudio y el grafo de nodos (master gain, reverb, filtro LP). */
+    init,
+    /**
+     * Cambia el estado musical y selecciona el track correspondiente.
+     * @param {string} newState - Estado ('exploration', 'combat', 'combat_boss', 'victory', 'death', 'menu', 'off')
+     * @param {boolean} [instant=false] - Transición inmediata sin fade
+     */
+    setState,
+    /** @param {number} v - Volumen (0.0 - 1.0) */
+    setVolume,
+    /** Alterna silencio on/off */
+    toggleMute,
+    /** @returns {boolean} true si está silenciado */
+    isMuted,
+    /**
+     * Reproduce un efecto de sonido.
+     * @param {string} type - Tipo ('hit', 'crit', 'heal', 'magic', 'attack', 'parry', 'dodge')
+     */
+    sfx,
+    /**
+     * Actualiza la música ambiental según zona, hora y clima.
+     * @param {string} zone - ID de la zona actual
+     * @param {string} time - Hora del día ('amanecer', 'dia', 'atardecer', 'noche')
+     * @param {string} weather - Clima ('despejado', 'lluvia', 'tormenta', 'nieve')
+     */
+    updateAmbientMusic,
+    /** Inicia la música del menú principal (loop melódico). */
+    startMenuMusic,
+    /** Detiene la música del menú y restaura el estado anterior. */
+    stopMenuMusic,
+  };
 })();

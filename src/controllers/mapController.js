@@ -30,6 +30,7 @@ import {
 } from '../data/worldMap.js';
 import { STORIES_DATA } from '../data/stories.js';
 import { showNotif } from '../ui/notifications.js';
+import { getProperty, getUpgrade } from '../data/properties.js';
 
 /** Estados posibles de descubrimiento de una zona. */
 export const ZONE_STATUS = {
@@ -271,7 +272,7 @@ function normalizeStoryZoneId(id) {
   const legacyMap = {
     altar_inicio: 'altar_septimo',
     ciudad_vaelith: 'ciudad_vaelith',
-    gremio: 'gremio_central',
+    gremio: 'gremio_miredan',
     miredan: 'miredan',
     llano_caido: 'llanura_caida',
     ciudad_mortales: 'ciudad_mortales',
@@ -322,6 +323,68 @@ export function canTravelTo(targetId) {
   if (!fromId) return true;
   if (fromId === targetId) return false;
   return areConnected(fromId, targetId);
+}
+
+/**
+ * Verifica si el jugador tiene desbloqueado el viaje rápido
+ * desde su propiedad activa.
+ * @returns {boolean}
+ */
+export function hasFastTravelUnlocked() {
+  if (!G.housing) return false;
+  const propId = G.housing.activeProperty;
+  if (!propId) return false;
+  const upgrades = G.housing.upgradesByProperty?.[propId] || [];
+  return upgrades.includes('travel_portal');
+}
+
+/**
+ * Determina si se puede hacer viaje rápido a una zona objetivo.
+ * Requiere: propiedad activa con portal + estar en la zona de la propiedad + zona descubierta.
+ * @param {string} targetId
+ * @returns {boolean}
+ */
+export function canFastTravelTo(targetId) {
+  if (!hasFastTravelUnlocked()) return false;
+  const propId = G.housing.activeProperty;
+  const prop = getProperty(propId);
+  if (!prop) return false;
+  if (G.currentZone !== prop.zoneId) return false;
+  if (G.currentZone === targetId) return false;
+  const entry = G.worldState.zoneStatus?.[targetId];
+  return entry && entry.status !== ZONE_STATUS.UNKNOWN;
+}
+
+/**
+ * Viaje rápido a cualquier zona descubierta desde la propiedad activa.
+ * Cuesta 50g base + 20g por zona de distancia. Tiempo: 5 min fijos.
+ * @param {string} targetId
+ * @returns {{ok:boolean, reason?:string, timeCost:number, goldCost:number}}
+ */
+export function fastTravelTo(targetId) {
+  initZoneStatus();
+
+  if (!canFastTravelTo(targetId)) {
+    return { ok: false, reason: 'No puedes usar viaje rápido desde aquí.', timeCost: 0, goldCost: 0 };
+  }
+
+  const target = getZone(targetId);
+  if (!target) return { ok: false, reason: 'Zona desconocida.', timeCost: 0, goldCost: 0 };
+
+  const distance = getDistance(G.currentZone, targetId);
+  const goldCost = 50 + Math.round(distance * 20);
+
+  if (G.gold < goldCost) {
+    return { ok: false, reason: `Necesitas ${goldCost}g para activar el portal.`, timeCost: 0, goldCost };
+  }
+
+  G.gold -= goldCost;
+  const timeCost = 5;
+  advanceMinutes(timeCost);
+  visitZone(targetId);
+
+  showNotif(`🌀 Viaje rápido a ${target.icon || '📍'} ${target.name} (${goldCost}g · ${formatDuration(timeCost)}).`, 'gold');
+  return { ok: true, timeCost, goldCost };
 }
 
 // ── Re-exports de worldMap para conveniencia ──

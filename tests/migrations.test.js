@@ -6,13 +6,13 @@
 // hasta la versión actual del esquema.
 // ═══════════════════════════════════════════════════════════
 
+import { describe, test, expect } from 'vitest';
 import { migrateSave, validateSave } from '../src/systems/migrations.js';
 import { STATE_SCHEMA_VERSION } from '../src/state.js';
 
 function createLegacySave() {
   return {
     G: {
-      // Sin meta.schemaVersion (v1)
       playerName: 'Test',
       playerClass: 'guerrero',
       storyId: 'eco',
@@ -44,39 +44,28 @@ function createLegacySave() {
   };
 }
 
-function run() {
-  const legacy = createLegacySave();
-  const migrated = migrateSave(legacy);
+describe('Migrations', () => {
+  test('legacy v1 migrates to current version', () => {
+    const legacy = createLegacySave();
+    const migrated = migrateSave(legacy);
+    expect(validateSave(migrated)).toBe(true);
+    expect(migrated.G.meta.schemaVersion).toBe(STATE_SCHEMA_VERSION);
+  });
 
-  if (!validateSave(migrated)) {
-    throw new Error('validateSave falló tras la migración');
-  }
-
-  if (migrated.G.meta.schemaVersion !== STATE_SCHEMA_VERSION) {
-    throw new Error(`Versión incorrecta: ${migrated.G.meta.schemaVersion} !== ${STATE_SCHEMA_VERSION}`);
-  }
-
-  // Verificar estructuras clave
-  const checks = [
-    ['inventory2', typeof migrated.G.inventory2 === 'object'],
-    ['party', Array.isArray(migrated.G.party?.active)],
-    ['camp', typeof migrated.G.camp === 'object'],
-    ['housing', typeof migrated.G.housing === 'object'],
-    ['map', typeof migrated.G.map === 'object'],
-    ['time', typeof migrated.G.time === 'object'],
-    ['worldState', typeof migrated.G.worldState === 'object'],
-    ['quests', typeof migrated.G.quests === 'object'],
-    ['forge', typeof migrated.G.forge === 'object'],
-    ['reputation', typeof migrated.G.reputation === 'object'],
-    ['factionPower', typeof migrated.G.factionPower === 'object'],
-    ['worldState.zoneStatus state', migrated.G.worldState.zoneStatus?.altar_septimo?.state === 'safe'],
-  ];
-
-  for (const [name, ok] of checks) {
-    if (!ok) throw new Error(`Check fallido: ${name}`);
-  }
-
-  console.log(`✅ Migración v1→v${STATE_SCHEMA_VERSION} OK (${checks.length} checks pasaron)`);
-}
-
-run();
+  test('migrated save has all required structures', () => {
+    const legacy = createLegacySave();
+    const migrated = migrateSave(legacy);
+    expect(typeof migrated.G.inventory2 === 'object').toBe(true);
+    expect(Array.isArray(migrated.G.party?.active)).toBe(true);
+    expect(typeof migrated.G.camp === 'object').toBe(true);
+    expect(typeof migrated.G.housing === 'object').toBe(true);
+    expect(typeof migrated.G.map === 'object').toBe(true);
+    expect(typeof migrated.G.time === 'object').toBe(true);
+    expect(typeof migrated.G.worldState === 'object').toBe(true);
+    expect(typeof migrated.G.quests === 'object').toBe(true);
+    expect(typeof migrated.G.forge === 'object').toBe(true);
+    expect(typeof migrated.G.reputation === 'object').toBe(true);
+    expect(typeof migrated.G.factionPower === 'object').toBe(true);
+    expect(migrated.G.worldState.zoneStatus?.altar_septimo?.state === 'safe').toBe(true);
+  });
+});

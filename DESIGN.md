@@ -618,12 +618,16 @@ WorldMemory = {
 
 > **Estado actual del rediseño (v2.0.0):**
 > - ✅ **Fase 1** — Fundamentos completos: estado global v7, migraciones, controladores especializados (`NarrativeController`, `CombatController`, `PartyController`, `World*` controllers), validación de esquemas JSON para IA y sistema de skill checks con dados.
-> - ⏳ **Fase 2** — Combate reinventado: aún no iniciada.
-> - ⏳ **Fase 3** — Narrativa interactiva: aún no iniciada.
+> - ✅ **Fase 2** — Combate reinventado: completada (posturas, Ventana de Enfoque, combos, drama, Momento Heroico, fases de jefe, partes destructibles, entorno interactivo, aliados tácticos, preparación pre-combate y ranking S/A/B/C).
+> - ✅ **Fase 3** — Narrativa interactiva: cerrada.
 > - ✅ **Fase 4** — Mundo vivo: facciones, reputación, poder dinámico, estados de zona, calendario y eventos emergentes.
-> - 🔄 **Fase 5** — Inventario, forja, campamento y party: forja y propiedades/campamento implementadas; gestión de party pendiente.
+> - ✅ **Fase 5** — Inventario, forja, campamento y party: completados, incluyendo sinergia de party, compatibilidad entre aliados y descanso en campamento.
 > - ✅ **Fase 6** — Eventos de escala y Shared World State: `WorldMemory` persistente, comandos validados por esquema para registrar hitos, generador de eventos mundiales, adaptación de prompts con filtro estricto por historia, y panel de memoria en UI implementados.
-> - ⏳ **Fases 7-9** — UI/UX, rediseño de historias y pulido: aún no iniciadas.
+> - ✅ **Fase 7** — UI/UX: design tokens, toasts, avatares, overlays ambientales, diario visual, modo cinematográfico y accesibilidad.
+> - 🔄 **Fase 8** — Rediseño de historias: plantilla aplicada; Aventurero Desde Cero, El Recipiente, ECO, Dios Roto, Cicatriz y La Maldición Heredada rediseñados con sistemas propios; quedan historias especiales/crossovers.
+> - 🔄 **Fase 9** — Pulido iniciado: balance centralizado en `balance.js`, tablas de botín ampliadas y prompts refinados con referencia a SAO.
+> - 🔄 **Deuda técnica**: versiones alineadas a 2.0.0, esquema de guardado documentado y validado en `saveSchema.js`, `catch {}` vacíos eliminados.
+> - ⏳ **Fase 9** — Pulido: continúa de forma incremental.
 
 ### Fase 1 — Fundamentos (2-3 semanas)
 
@@ -650,6 +654,34 @@ WorldMemory = {
 - Barra de Drama y Momentos Heroicos.
 - Ranking post-combate (S/A/B/C).
 
+> **Entrega 2A — Posturas y Ventana de Enfoque (implementada):
+> - `combatState` almacena postura, combos, drama, ranking y estado de jefe.
+> - Seis posturas (`balanced`, `iron`, `swift`, `lethal`, `arcane`, `shadow`) con multiplicadores de daño recibido/infligido, velocidad de ataque, coste de MP, poder de habilidad y ventana de enfoque.
+> - La Ventana de Enfoque reemplaza el antiguo sistema de parry/esquiva por timestamps: parry/esquiva/bloqueo dentro del timing óptimo anula o reduce el daño.
+> - La UI de combate incluye barra de posturas actualizada dinámicamente.
+> - Los multiplicadores de postura se aplican al daño del jugador, daño recibido, velocidad de ataque y costes de MP.
+> - **Entrega 2B — Combo, Drama y Momento Heroico:**
+>   - Combo que aumenta con golpes, parries/esquivas perfectas y aliados; se resetea al recibir daño (salvo durante Momento Heroico).
+>   - Bonus de daño por combo hasta un máximo, con decaimiento por inactividad.
+>   - Secuencias de combo (`Rompehierros`, `Hoja Arcana`, `Danza de Sombras`, `Flujo Táctico`) que otorgan stun, daño extra, robo de vida o devolución de MP.
+>   - Barra de Drama que se llena con acciones ofensivas, defensivas perfectas y daño recibido.
+>   - Momento Heroico activable al llenar el Drama: aumenta daño, velocidad de ataque y reduce daño recibido temporalmente.
+>   - HUD de combo/drama/heroico integrado en el panel de combate.
+> - **Entrega 2C — Fases de jefe, partes destructibles y entorno interactivo:**
+>   - Jefes detectados por HP, patrón `boss` o flag `isBoss`; cambian de fase al cruzar umbrales de HP (75%, 50%, 25%).
+>   - Cada fase aumenta el ATK del jefe y se notifica visualmente con barra de fases.
+>   - Partes destructibles generadas por patrón; al destruirlas se debilita, expone o aturde al enemigo.
+>   - Objetos de entorno interactivos (daño, curación, aturdimiento, MP) con usos limitados.
+>   - El daño al enemigo se amplifica por el estado `exposed` acumulado al destruir partes.
+>   - Uso de entorno contabilizado para el ranking post-combate.
+> - **Entrega 2D — Aliados tácticos, preparación y ranking:**
+>   - Órdenes de aliado (`balanced`, `aggressive`, `defensive`, `support`) configurables antes y durante el combate.
+>   - Aliados defensivos pueden proteger al jugador; aliados de apoyo priorizan curación.
+>   - Pantalla de preparación pre-combate con info del enemigo, selección de postura y órdenes de aliados.
+>   - Tracking de rendimiento: daño infligido/recibido, parries, esquivas, combo máximo, objetos de entorno, turnos y aliados vivos.
+>   - Ranking post-combate S/A/B/C con multiplicadores de recompensa (S×1.5, A×1.25, B×1.0, C×0.75).
+>   - Overlay de resultado con estadísticas y recompensas finales.
+
 ### Fase 3 — Narrativa interactiva (2-3 semanas)
 
 - Momentos de Tensión con choices estructuradas y costes.
@@ -657,6 +689,41 @@ WorldMemory = {
 - Citas narrativas y romance por momentos desbloqueables.
 - Ventana de diálogo íntimo con temas estructurados + chat libre.
 - IA directora generando misiones secundarias y consecuencias.
+
+> **Entrega 3A — Memoria por capas, reasoning y predicción:**
+> - Campo `reasoning` añadido al esquema de respuesta de la IA; el narrador razona en secreto antes de generar la narración.
+> - `buildMemoryContext()` centraliza la memoria narrativa en 6 capas: estado vital, mundo, NPCs/relaciones, flags, anclas emocionales, arco narrativo y world memory.
+> - El prompt de sistema ahora inyecta estas capas de forma ordenada, evitando duplicaciones y facilitando el control de contexto.
+> - Comando `/prediccion [acción]` que consulta a la IA como director: devuelve un análisis de consecuencias probables sin mutar el estado del juego.
+> - El razonamiento de cada predicción se registra en consola para depuración.
+>
+> **Entrega 3B — Momentos de Tensión:**
+> - Nuevo esquema `tensionMoment` con título, descripción y 2-4 opciones.
+> - Cada opción puede tener coste (HP, MP, oro, moralidad, tiempo, ítem) y/o tirada de habilidad.
+> - Overlay modal pausa la narrativa hasta que el jugador elige.
+> - Los costes se validan y aplican automáticamente; las opciones no asequibles aparecen deshabilitadas.
+> - Tras la elección se envía el resultado a la IA para que continúe la escena respetando la tirada y los costes.
+> - Integrado en `processResponse` sin romper el flujo normal de turnos.
+>
+> **Entrega 3C — IA directora: misiones secundarias y motor de consecuencias:**
+> - Nuevo `src/systems/directorEngine.js` con funciones para ofrecer, aceptar y rechazar misiones dinámicas, y para aplicar consecuencias mecánicas.
+> - Esquemas `directorQuest` y `consequences` en `AI_RESPONSE_SCHEMA`.
+> - Prompt del narrador enseñado a cuándo ofrecer misiones y cuándo devolver consecuencias.
+> - Overlay de propuesta de misión con hook, urgencia, zona/NPC objetivo, pasos sugeridos y recompensa.
+> - Motor de consecuencias soporta: reputación, estado de zona, NPCs (disposición/estado de vida), flags, economía, relaciones, eventos mundiales y custom.
+> - Las consecuencias se aplican automáticamente y se resumen en una notificación del sistema.
+> - `package.json` actualizado para incluir `directorEngine.js` y `combatState.js` en `npm run check`.
+>
+> **Entrega 3D — Romance estructurado y diálogo íntimo:**
+> - Esquema `romanceMilestone` en `AI_RESPONSE_SCHEMA` para hitos románticos con NPC, etapa, título, cambio de afinidad, narración y temas desbloqueados.
+> - Prompt del narrador instruido para no forzar hitos y respetar la progresión lenta del romance.
+> - Overlay de hito romántico que aplica el cambio de afinidad, registra el milestone y muestra temas desbloqueados.
+> - Ventana de diálogo íntimo (`#intimate-dialogue-overlay`) con botones de temas estructurados + input de chat libre.
+> - Comando `/hablar [nombre]` para abrir el diálogo íntimo manualmente.
+> - Durante el diálogo íntimo la IA interpreta solo al NPC; las respuestas pueden usar `romanceUpdate` y `consequences`.
+> - Estado `G.intimacyMode` para saber cuándo se está en conversación privada.
+>
+> **Fase 3 completada.**
 
 ### Fase 4 — Mundo vivo (2 semanas)
 
@@ -666,15 +733,126 @@ WorldMemory = {
 - Calendario del mundo con consecuencias temporales.
 - Noticias, mensajeros y encuentros emergentes.
 
+> **Entrega 4A — Encuentros emergentes y mensajeros:**
+> - Nuevo `src/systems/encounterEngine.js` con sistema determinista de encuentros.
+> - Los encuentros se disparan al viajar a una zona y dependen de:
+>   - `encounterChance` del estado de zona.
+>   - Peligro base de la zona.
+>   - Hora del día y clima.
+> - Tipos de encuentro implementados: emboscada, patrulla, comerciante ambulante, refugiado, hallazgo de recursos, erudito errante.
+> - La emboscada inicia combate con un enemigo generado dinámicamente según nivel y peligro de la zona.
+> - Los demás encuentros aplican efectos mecánicos: oro, HP, XP, materiales, reputación o un NPC temporal.
+> - Solo un encuentro por día en la misma zona para no saturar.
+> - Integrado en `gameTravelTo()` con notificaciones y entradas de diario.
+> - Estado `lastEncounterDay` / `lastEncounterZone` migrado a v7.
+>
+> **Entrega 4B — Eventos dinámicos por zona con resolución:**
+> - `worldEventsController.js` refactorizado con plantillas de eventos interactivos.
+> - Cinco plantillas base: asalto de bandidos, aumento de bestias, propagación de corrupción, auge comercial, ruinas descubiertas.
+> - Cada evento tiene 3 opciones de resolución con costes (HP/MP/oro) y efectos (estado de zona, reputación, oro, HP, XP, poder de facción).
+> - Los eventos persisten en `G.worldState.pendingEvents`, expiran tras un plazo y pueden ser resueltos desde un overlay modal.
+> - `advanceWorld()` ahora expira eventos caducados antes de generar nuevos.
+> - El campo `worldEvent` en `AI_RESPONSE_SCHEMA` permite a la IA directora lanzar eventos narrativos; si el `id` coincide con plantilla se usa esa, si no se genera un evento genérico.
+> - Overlay `#zone-event-overlay` renderizado en `index.html` con estilos en `main.css`.
+>
+> **Entrega 4C — Poder territorial de facciones:**
+> - `economyController.js` ahora gestiona influencia de facciones por zona (`factionControl` en `worldState.zoneStatus`).
+> - `initFactionInfluence()` asigna el control inicial de cada zona a la facción predominante de su región.
+> - `recalcFactionPower()` recalcula el poder de cada facción en base a:
+>   - Ratio de zonas controladas dentro de sus territorios.
+>   - Reputación del jugador con esa facción.
+> - `setZoneControl()` permite cambiar el control de una zona; `getFactionTerritorySummary()` expone territorios controlados/disputados.
+> - Eventos de zona (4B) ahora pueden incluir `zoneControl` en sus efectos para transferir zonas al resolverlos.
+> - `tickFactionPower()` del `WorldEventsController` ahora puede producir pequeños cambios de influencia territorial automáticos (20% de probabilidad por tick).
+> - UI de facciones mejorada: muestra zonas controladas/disputadas y una barra de poder territorial por facción.
+>
+> **Entrega 4D — Calendario y consecuencias temporales:**
+> - Nuevo `src/systems/worldCalendar.js` con estaciones de 90 días (primavera/verano/otoño/invierno), año de 360 días.
+> - `getCalendar()`, `getCurrentSeason()`, `getCalendarSummary()`.
+> - Eventos programados con `scheduleEvent()` y `processScheduledEvents()`; se disparan cuando llega su `triggerDay`.
+> - Deadlines de misiones: `setQuestDeadline()` y `checkQuestDeadlines()`; misiones vencidas fallan, aplican penalización de reputación y se registran en `WorldMemory`.
+> - `questController.js` asigna plazos automáticos al aceptar según tipo de misión.
+> - HUD actualizado: muestra icono de estación, nombre de estación y día absoluto junto a hora/clima.
+> - Prompt de narrativa actualizado con capa de calendario/estación y notas sobre cómo la estación afecta el tono y dificultad.
+>
+> **Fase 4 completada.**
+
 ### Fase 5 — Inventario, forja, campamento y party (2-3 semanas)
 
-- Inventario organizado con filtros y comparador.
-- Tablas de botín por zona/enemigo.
-- Cofres con bloqueos.
-- Sets de equipo y pantalla de preparación pre-combate.
-- Sistema de forja completo.
-- Campamento funcional con mejoras.
-- Reclutamiento por etapas y gestión de party.
+> **Estado actual:**
+> - ✅ `inventory2` ya existe en el estado con categorías: weapons, armors, accessories, materials, consumables, questItems, misc.
+> - ✅ `forgeController.js` y `data/forge.js` proveen crafteo, mejora, reparación y calidades.
+> - ✅ `housingController.js` y `data/properties.js` proveen compra/alquiler de propiedades y mejoras (forja, huerto, estudio, barracones, etc.).
+> - ✅ Sistema de aliados básico: `partyController.js`, órdenes tácticas en combate, romance y NPCs.
+> - ✅ Inventario categorizado con `inventoryManager.js`, pestañas, búsqueda, comparador y modal de acciones.
+> - ✅ Tablas de botín formales (`lootTables.js`, `lootEngine.js`) y cofres en viajes.
+> - ✅ Sets de equipo guardables (`equipmentSetManager.js`) y preparación pre-combate con preview.
+> - ✅ Reclutamiento por etapas y gestión de party con capacidad ligada a propiedades.
+>
+> **Fase 5 completada.**
+>
+> **Entrega 5A — Inventario categorizado con filtros y comparador (cerrada):**
+> - Nuevo `src/systems/inventoryManager.js` centraliza inventario categorizado.
+> - Migrado el panel de inventario a `inventory2` con pestañas: Armas, Armaduras, Accesorios, Consumibles, Materiales, Objetos de historia, Misc.
+> - Barra de búsqueda por nombre en tiempo real.
+> - Modal de item unificado con acciones contextuales: equipar, usar (consumibles), soltar.
+> - Comparador visual en el modal: muestra diferencia de bonus contra el equipo actual.
+> - `equipItem()` ahora guarda el objeto en `inventory2`, devuelve el equipo previo al inventario y equipa el nuevo.
+> - `addItem()` apila consumibles y materiales por nombre+efecto/icono.
+> - Migración v7 mueve todos los items legacy de `G.inventory` a `inventory2` clasificados por slot/tipo.
+> - Los consumibles del sidebar y las recompensas `newItem`/`newConsumable` sincronizan con `inventory2`.
+>
+> **Entrega 5B — Tablas de botín y cofres (cerrada):**
+> - Nuevo `src/data/lootTables.js` con tablas por zona, por enemigo y de cofre.
+>   - Rarezas: common, uncommon, rare con pesos y modificadores de suerte.
+> - Nuevo `src/systems/lootEngine.js` para aplicar loot al estado y formatear resúmenes.
+> - Integración de drops:
+>   - Victoria de combate (`finishCombatVictory`): roll combinado de zona + enemigo, cantidad extra para jefes.
+>   - Encuentros de recursos (`encounterEngine.js`): ahora usan tabla de zona.
+>   - Recolección y exploración de ruinas (`activitiesController.js`): usan tablas de zona.
+> - Nuevo encuentro `chest` en `encounterEngine.js`:
+>   - Estados: locked, cursed, sealed.
+>   - Recompensa desde `CHEST_LOOT`.
+>   - Overlay `#chest-overlay` con animación y resumen de contenido.
+> - Panel de ranking post-combate ahora muestra el botín obtenido.
+>
+> **Entrega 5C — Sets de equipo y preparación pre-combate (cerrada):**
+> - Nuevo `src/systems/equipmentSetManager.js` para gestionar hasta 3 sets (`G.equipmentSets`).
+>   - `saveEquipmentSet(index)`: guarda instantánea de arma, armadura y accesorio.
+>   - `loadEquipmentSet(index)`: mueve equipo actual al inventario, retira items del set y los equipa.
+>   - `clearEquipmentSet(index)` y `getSetStatsPreview(set)` para preview sin mutar estado.
+> - Panel de equipo (`tab-equip`) ahora muestra los 3 sets con resumen de bonus y botones de guardar/cargar/borrar.
+> - Pantalla de preparación pre-combate (`#combat-prep-overlay`) extendida:
+>   - Lista de sets con diferencia de stats respecto al equipo actual.
+>   - Botón para equipar un set directamente desde la preparación.
+>   - Preview de stats totales (base + equipo actual).
+> - `migrations.js` normaliza `equipmentSets` a 3 entradas en v7.
+>
+> **Entrega 5D — Reclutamiento por etapas y gestión de party (cerrada):**
+> - `partyController.js` ahora define etapas de reclutamiento:
+>   `unknown → known → interested → tested → provisional → permanent`.
+> - `recruitStageAdvance(npcName, event)` avanza aliados según eventos (`met`, `dialogue`, `gift`, `quest`, `battle`, `intimate`).
+>   - Requiere afinidad mínima para la siguiente etapa y suma lealtad.
+>   - Al alcanzar `permanent`, el aliado entra en party activa si hay capacidad; si no, espera en el campamento.
+> - Panel de party en la pestaña NPCs:
+>   - Lista de aliados permanentes activos con selector de orden por defecto y botón para dejar en campamento.
+>   - Sección de reserva con aliados en el campamento y botón para llamarlos.
+>   - Capacidad mostrada como `activos/capacidad`.
+> - Capacidad de party calculada en `housingController.js` por mejoras `allyCapacity` (barracones).
+> - Integración con sistemas existentes:
+>   - Completar misión con `npcName` avanza reclutamiento.
+>   - Hitos románticos y conversaciones íntimas avanzan reclutamiento.
+>   - `getActiveAllies()` ahora filtra por etapa `permanent` + ubicación `active` + vivo.
+> - `migrations.js` inicializa campos `recruitStage`, `loyalty`, `defaultOrder` y `partyLocation` en NPCs legacy.
+
+> **Entrega 5E — Sinergia y gestión avanzada de party (cerrada):**
+> - Creado `src/systems/partySynergy.js`: calcula bonificaciones de party según diversidad de roles, complementariedad de órdenes, lealtad y afinidad.
+> - Bonificaciones aplicadas en combate (daño y curación de aliados) y recompensas de victoria (XP y oro).
+> - Matriz de compatibilidad entre aliados permanentes (`G.party.compatibility`).
+> - Campo `G.party.synergy` añadido al estado y migración v7.
+> - Añadido `restPartyAtCamp()` en `partyController.js`: aumenta lealtad de aliados permanentes al descansar.
+> - Corregido bug en `ensureRecruitFields` que forzaba etapa `interested` en aliados con etapa avanzada.
+> - Tests en `tests/partySynergy.test.js` (8 tests) y `tests/party.test.js` (2 tests).
 
 ### Fase 6 — Eventos de escala y Shared World State (2-3 semanas)
 
@@ -687,12 +865,77 @@ WorldMemory = {
 
 > **Implementado:**
 > - `WorldMemoryController` registra eventos, muertes de NPC, zonas destruidas, ascensos/caídas de facciones, historias completadas y decisiones clave.
+> - **Validación de esquema simple (sin dependencias externas)** en `WorldMemoryController` y `WorldEventsController`: `recordWorldEvent()` y las funciones derivadas validan campos obligatorios y tipos; `generateWorldEvent()`, `instantiateEvent()` y `pushPendingEvent()` validan la estructura mínima de eventos pendientes. Los errores lanzan `WorldMemoryValidationError` / `WorldEventValidationError` en lugar de silenciarse.
 > - `AI_RESPONSE_SCHEMA` incluye el campo `worldMemory` para que la IA anuncie hitos mundiales de forma validada.
 > - `WorldEventsController` genera eventos emergentes diarios que mutan estados de zona y poder de facciones.
+> - **Registro `GLOBAL_WORLD_EVENTS`**: eventos cross-historia (`eco_awakened`, `god_redeemed`, `curse_sealed`, `scar_war`, `tyrant_rejected`, `umbral_broken`) con id, nombre, descripción, condición de activación (`storyId` + `ending` o `tag`) y efectos opcionales sobre reputación, poder de facción, estado de zona y control de zona.
+> - `triggerGlobalEvent(eventId, context)` activa un evento global previniendo duplicados, validando su condición y aplicando sus efectos mecánicos mediante `economyController` y `mapController`.
+> - Helpers globales: `getGlobalMemory()`, `summarizeGlobalMemory(limit)` y `getCrossStoryImpact(storyId)` para inyectar ecos cross-historia en prompts de IA.
 > - El prompt de historia inyecta automáticamente un resumen de `WorldMemory` filtrado estrictamente: solo eventos del `storyId` actual o eventos marcados como globales. Nunca se cruza contenido de otra historia sin autorización explícita.
 > - Panel de memoria del mundo accesible desde el HUD lateral (`🌍 Mundo`).
+> - Cada historia mantiene su propio `WorldMemory`: los eventos de sistema se etiquetan con `storyId` y los eventos globales requieren el flag explícito `global: true`.
+> - `recordWorldEvent()` ahora asigna `storyId` por defecto y soporta `global`.
+> - Las muertes mecánicas de NPCs se registran en WorldMemory desde `partyController.js`.
+> - Las decisiones clave manuales (`data.keyChoice`) se sincronizan con `worldState.memory.keyChoices`.
+> - El estado inicial incluye `worldState.memory` con `globalEventsTriggered`.
+> - Nuevo comando `/completar [final]` y función `completeStory(ending)` para finalizar una historia; la IA también puede dispararlo con el comando `story_completed` de `worldMemory`.
+> - Overlay de historia completada con título, final y día.
+> - Panel de memoria del mundo con filtro por tipo de evento.
+> - Tests en `tests/worldMemory.test.js` cubriendo registro, filtros, marcadores, resúmenes, validación de esquema, eventos globales, duplicados y `getCrossStoryImpact`.
+>
+> **Fase 6 completada y robustecida.**
 
 ### Fase 7 — UI/UX rediseñada (2-3 semanas)
+
+> **Entrega 7A — Design tokens y utilidades CSS (cerrada):**
+> - Tokens de diseño añadidos a `:root`: escala de espaciado, radios, sombras, transiciones, tipografía y z-index.
+> - Utilidades atómicas globales: flex, grid, gap, padding/margin, texto, bordes, radios y sombras.
+> - Mejoras de accesibilidad: `:focus-visible`, `.sr-only`, y `prefers-reduced-motion`.
+>
+> **Entrega 7B — HUD dinámico: toasts y temporizadores (cerrada):**
+> - Contenedor de toasts `#toast-container` y función `showToast()` en `notifications.js`.
+> - Toasts para eventos mundiales, eventos de zona, eventos programados, plazos de misiones y reclutamiento de aliados.
+> - Aviso de plazo cercano (`warnQuestDeadlines()`) cuando una misión vence en 1-2 días.
+> - Panel de temporizadores `#hud-timers` en el sidebar con eventos pendientes y misiones con deadline, marcando urgentes (≤1 día).
+>
+> **Entrega 7C — Retratos de NPCs y avatar del jugador (cerrada):**
+> - Nuevo `src/ui/avatarRenderer.js`: genera avatares SVG sin imágenes externas.
+>   - Colores temáticos por clase para el jugador.
+>   - Paleta determinista por nombre para NPCs.
+>   - Soporta iniciales o icono emoji.
+> - Avatar del jugador en el panel de stats (`#player-avatar-wrap`).
+> - Retratos en lista de NPCs, panel de party y tarjetas de romance.
+> - Estilos CSS para `.avatar-svg` y `.player-avatar`.
+>
+> **Entrega 7D — Transiciones temáticas y efectos ambientales (cerrada):**
+> - Overlay `#environment-overlay` con clases para hora (`night`, `dawn`, `dusk`) y clima (`rain`, `snow`, `fog`).
+> - `updateEnvironmentEffects()` sincroniza el overlay con `G.timeOfDay` y `G.weather`.
+> - Overlay `#scene-transition-overlay` para fundidos a negro.
+> - `playSceneTransition()` con punto medio configurable para ejecutar lógica en la oscuridad.
+> - Integrado en `gameTravelTo()`: fundido a negro al cambiar de zona.
+>
+> **Entrega 7E — Diario visual y mapa interactivo mejorado (cerrada):**
+> - Rediseño del diario:
+>   - Filtros con clases `.journal-filter` y estado activo.
+>   - Barra de estadísticas con conteo de entradas, momentos y consecuencias.
+>   - Línea de tiempo visual con conectores entre entradas.
+>   - Estilos diferenciados para entradas normales, momentos ancla y consecuencias.
+> - Mapa mejorado:
+>   - Tooltips nativos SVG (`<title>`) en cada nodo de zona con nombre, peligro, estado y eventos activos.
+>
+> **Entrega 7F — Modo cinematográfico y accesibilidad avanzada (cerrada):**
+> - Modo cinematográfico (`#app.cinematic`):
+>   - Oculta sidebar, controles de header, acciones rápidas y barra inferior móvil.
+>   - Maximiza el área de historia.
+>   - Botón flotante para salir y atajo de teclado `C`.
+> - Mejoras de accesibilidad:
+>   - `aria-label` en botones de guardado, volumen, pantalla completa, nuevo y modo cine.
+>   - `aria-label` en el textarea de acción y botón de enviar.
+>   - `aria-live="polite"` en `#story-content` para lectores de pantalla.
+>   - Overlays abiertos reciben `role="dialog"`, `aria-modal="true"` y foco inicial.
+>   - Restauración del foco al cerrar overlay.
+>
+> **Fase 7 completada.**
 
 - Rediseño visual global coherente.
 - Transiciones temáticas y efectos ambientales.
@@ -704,13 +947,104 @@ WorldMemory = {
 
 ### Fase 8 — Rediseño de historias (2-3 semanas)
 
-- Reescribir las 17 historias de Umbral con estructura de ciclos.
-- Definir pilares inamovibles por historia.
-- Asignar duración objetivo (corta/media/épica) a cada historia.
-- Implementar mecánicas propias de cada historia (rangos, cicatrices, estabilidad divina, etc.).
-- Refinar `STORIES_DATA` con zonas, NPCs, misiones y contextos coherentes.
-- Desarrollar Aventurero Desde Cero como buque insignia con contenido expandido.
-- Desarrollar la historia culminante **El Recipiente** con sus múltiples finales.
+#### 8A — Plantilla y metodología (completada)
+
+- Creada `src/data/storyTemplate.js` con:
+  - `STORY_CYCLE_TEMPLATE`: contrato de ciclo narrativo (duración, pilares, mecánicas, actos, finales, facciones, hooks de `WorldMemory`).
+  - `STORY_DURATIONS`: metadatos de duración objetivo (`short`, `medium`, `epic`).
+  - `applyTemplateDefaults()`, `validateStoryCycle()`, `checkPillarViolations()`.
+- Toda historia en `STORIES_DATA` recibe un objeto `cycle` base al cargar el módulo.
+- Aventurero Desde Cero rediseñado como referencia completa:
+  - 5 pilares inamovibles.
+  - 4 mecánicas propias vinculadas a controladores existentes.
+  - 4 actos con objetivo, zonas clave, NPCs, giros, hitos y misión principal.
+  - 4 finales con etiquetas de `WorldMemory`.
+- Añadido `tests/storyCycles.test.js` y script `npm run test:storyCycles`.
+
+#### 8B — Aventurero Desde Cero (completada)
+
+- Zonas de la historia alineadas con `worldMap.js` y ampliadas: Miredan, Gremio de Miredan, Tablón de Misiones, Bosque de Vaeldor, Colina de los Lobos, Cueva de los Orcos, Camino a Arethon, Ciudad/Mercado de Arethon, Gremio Central de Arethon, Coliseo, Barrio Noble, Catacumbas, Frontera Norte, Paso de Montaña, Ruinas Antiguas, El Muro y Tierras de los Monstruos.
+- Creado `src/data/aventureroNpcs.js` con 10 NPCs clave (Lira, Cedric, Elara, Veyra, Lord Aldric, Seren, Kira, Guardián del Muro, Gorvan, Padre de Miredan).
+- Creado `src/systems/guildRankSystem.js`: rangos F → SSS+, puntos de gremio, promoción automática y por examen/torneo, desbloqueos de zona y recompensas.
+- Creado `src/systems/coliseumSystem.js`: generación de oponentes por rango, duelos, torneos de ascenso y récord de victorias/derrotas.
+- Creado `src/data/aventureroEvents.js`: eventos de gremio (sabotaje del examen, desafío de Veyra, orden de retirada del Muro, oferta del Barrio Noble).
+- Creado `src/controllers/aventureroController.js`: inicializa rango F, NPCs, flags de historia y primera misión principal al comenzar la historia.
+- Añadidas misiones por rango en `src/data/quests.js` (F a S).
+- Integración con `questController.js`: completar misiones otorga puntos de gremio en Aventurero.
+- Añadido panel `#aventurero-panel` en `index.html` con función `updateAventureroUI()` en `app.js`.
+- Añadido `tests/aventurero.test.js` (27 tests) y script `npm run test:aventurero`.
+
+#### 8C — El Recipiente (completada)
+
+- Añadida historia `recipiente` en `src/data/stories.js` con ciclo narrativo completo: 5 pilares, 4 mecánicas (`umbralCharge`, `memoryEcho`, `convergence`, `finalOracle`), 4 actos, 5 finales con etiquetas de `WorldMemory` y hooks de memoria mundial.
+- Añadidas zonas rupturadas en `src/data/worldMap.js`: `eco_convergencia`, `umbral_forja`, `puerta_umbral`, `mas_alla` (además de `grieta_tiempo`).
+- Creado `src/data/recipienteNpcs.js` con 9 NPCs clave (Eco del Superviviente, Mensajero de la Resistencia, Eco del Primero, La Escriba del Umbral, Sacerdote del Umbral, Herrero de Almas, Eco del Héroe Tirano, El Umbral Personificado, Eco del Tejedor).
+- Creado `src/systems/recipienteChargeSystem.js`: cálculo de `umbralCharge` desde `WorldMemory`, umbrales de finales, decisiones de ecos/forja y resolución de finales globales.
+- Creado `src/controllers/recipienteController.js`: inicializa estado, NPCs, zona inicial y sincroniza la carga al comenzar la historia.
+- Añadidas facciones `resistencia_umbral`, `ley_heroe`, `supervivientes`, `umbral` e `invocados` en `src/data/factions.js`.
+- Añadido estado `umbralCharge` y `recipienteFlags` en `src/state.js` y migración v7 en `src/systems/migrations.js`.
+- Añadido panel `#recipiente-panel` en `index.html` con función `updateRecipienteUI()` en `src/app.js`.
+- Añadido `tests/recipiente.test.js` (41 tests) y script `npm run test:recipiente`.
+- Actualizado `LORE.md` con *La Grieta* y *La Reencarnación del Tejedor*, incluyendo la línea temporal y el punto de inflexión donde los invocados dejan de ser vistos como salvación.
+
+#### 8D — ECO (completada)
+
+- Añadido ciclo narrativo completo a `eco` en `src/data/stories.js`: 5 pilares, 4 mecánicas (`ecoAwakening`, `traumaResonance`, `interferenceSchedule`, `seventhChoice`), 4 actos, 5 finales y hooks de `WorldMemory`.
+- Eliminado objeto `zones` embebido de `stories.js` (las zonas ya existen en `src/data/worldMap.js`).
+- Creado `src/data/ecoNpcs.js` con 9 NPCs (Sacerdote Thalos, Archivista Miren, Mercader de Memorias y los seis Ecos).
+- Creado `src/systems/ecoEchoSystem.js`: definición de los 6 Ecos, despertar, interferencia programada, prompts de interferencia y resolución de finales.
+- Creado `src/controllers/ecoController.js`: inicializa la historia, inyecta NPCs, despierta a Kael, programa primera interferencia y asigna la misión `investigar_ecos`.
+- Refactorizado `src/app.js` para usar `awakenEco()`, `scheduleEcoInterference()` y `buildInterferencePrompt()` desde `ecoEchoSystem`.
+- Añadido `ecoFlags` en `src/state.js` y migración v7.
+- Corregido texto del panel `#eco-panel` en `index.html`.
+- Añadido `tests/eco.test.js` (39 tests) y script `npm run test:eco`.
+
+#### 8E — Dios Roto (completada)
+
+- Añadido ciclo narrativo completo a `dios_roto` en `src/data/stories.js`: 5 pilares, 4 mecánicas (`divineFragment`, `divinityStability`, `factionReactions`, `divineBurst`), 4 actos, 5 finales y hooks de `WorldMemory`.
+- Eliminado objeto `zones` embebido de `stories.js` (las zonas ya existen en `src/data/worldMap.js`).
+- Creado `src/data/diosRotoNpcs.js` con 8 NPCs (Hermana Cael, Inquisidor Veyne, Sacerdote Aldric, Archivista Thalos, Custodio de la Raíz, Eco de Sorvael, Eco del Dios Caído, Voz del Abismo).
+- Creado `src/systems/divineFragmentSystem.js`: fragmentos divinos, estabilidad, explosiones, influencia de facciones y resolución de finales.
+- Creado `src/controllers/diosRotoController.js`: inicializa la historia, inyecta NPCs, reinicia fragmentos/estabilidad y asigna la misión `investigar_dios`.
+- Añadidas facciones `justicieros_dios`, `temerosos_dios` y `exterminadores_dios` en `src/data/factions.js`.
+- Añadida misión `investigar_dios` en `src/data/quests.js`.
+- Añadido `diosRotoFlags` en `src/state.js` y migración v7.
+- Refactorizado `src/app.js` para usar `collectFragment()` y `triggerDivineBurst()` desde `divineFragmentSystem`.
+- Añadido `tests/diosRoto.test.js` (40 tests) y script `npm run test:diosRoto`.
+
+#### 8F — Cicatriz (completada)
+
+- Añadido ciclo narrativo completo a `cicatriz` en `src/data/stories.js`: 5 pilares, 4 mecánicas (`scarAccumulation`, `scarPower`, `scarReading`, `hunterThreat`), 4 actos, 5 finales y hooks de `WorldMemory`.
+- Eliminado objeto `zones` embebido de `stories.js`; `startZone` actualizado a `aldea_velcarn` y keyZones a los ids de `src/data/worldMap.js`.
+- Añadidas zonas faltantes en `src/data/worldMap.js`: `templo_lectores_velcarn`, `guarida_marcados_velcarn`, `archivo_muertes_velcarn`, `pico_resistencia_velcarn`, `fortaleza_coleccionista_velcarn`.
+- Creado `src/data/cicatrizNpcs.js` con 7 NPCs (Anciano Lector, Primer Cazador, Comerciante de Marcas, Sacerdote Lector, Líder de la Guarida, Capitán de Cazadores, El Coleccionista).
+- Creado `src/systems/scarSystem.js`: acumulación de cicatrices, poder, amenaza de cazadores, elección de facción y resolución de finales.
+- Creado `src/controllers/cicatrizController.js`: inicializa la historia, inyecta NPCs, asigna la Primera Marca y la misión `investigar_cicatrices`.
+- Añadida facción `marcados_velcarn` en `src/data/factions.js`.
+- Añadida misión `investigar_cicatrices` en `src/data/quests.js`.
+- Añadido `cicatrizFlags` en `src/state.js` y migración v7.
+- Refactorizado `src/app.js` para usar `addScar()` y `getHunterThreatLevel()` desde `scarSystem`.
+- Añadido `tests/cicatriz.test.js` (35 tests) y script `npm run test:cicatriz`.
+
+#### 8G — La Maldición Heredada (completada)
+
+- Añadida historia `maldicion` en `src/data/stories.js` con ciclo completo, 4 actos, 4 finales y zona inicial `palacio_aldenmoor`.
+- Añadidas zonas de Aldenmoor (`palacio_aldenmoor`, `slums_aldenmoor`, `biblioteca_real`, `cripta_reyes`, `abismo_origen`, `raiz_maldicion`, etc.) en `src/data/worldMap.js`.
+- Creado `src/data/maldicionNpcs.js` con NPCs clave: Rey Aldric, Sirviente Traicionado, Espíritu del Primer Rey, Voz del Abismo, etc.
+- Creado `src/systems/curseSystem.js`: cuenta regresiva de 21 días, progreso de corrupción, alivios, confrontación al rey, sacrificios y resolución de finales.
+- Creado `src/controllers/maldicionController.js`: inicializa la historia, inyecta NPCs, asigna la misión principal `romper_maldicion` y registra el inicio en `WorldMemory`.
+- Añadida facción `aliados_sombra` en `src/data/factions.js`.
+- Añadida misión `romper_maldicion` en `src/data/quests.js`.
+- Añadidos `curseDaysLeft`, `curseProgress` y `maldicionFlags` en `src/state.js` y migración v7.
+- Refactorizado `src/app.js` para usar `advanceCurse()`, `useRelief()` y `getCurseProgress()` desde `curseSystem`; integrado `initMaldicionStory()`.
+- Corregida codificación del panel `#curse-panel` en `index.html`.
+- Corregida codificación del panel `#divine-panel` en `index.html`.
+- Añadido `tests/maldicion.test.js` (35 tests) y script `npm run test:maldicion`.
+
+#### 8H-I — Rediseño por historias (pendiente)
+
+- **8H**: Historias especiales/crossover (Aistair, Kisaki, Re:Zero, etc.).
+- **8I**: Integración, balance y validación cruzada de zonas, facciones y memoria mundial.
 
 ### Fase 9 — Pulido (continuo)
 
@@ -720,9 +1054,36 @@ WorldMemory = {
 - Optimizar prompts para reducir latencia.
 - Refinar integración de todos los sistemas.
 
+#### 9A — Balance y economía
+
+- Creado `src/systems/balance.js` con curvas centralizadas:
+  - `computeCombatRewards()`: XP y oro según HP del enemigo, HP del jugador, jefe y suerte.
+  - `xpToNextLevel()`: curva de progresión por nivel.
+  - `scaleRewardByLevel()` y `scaleReputationByTension()`: escalado de recompensas de misión.
+- Refactorizado `src/combat/combat.js` para usar `computeCombatRewards()` en los tres caminos de victoria.
+- Actualizado `src/controllers/economyController.js`: `scaleQuestRewards()` ahora aplica escala por nivel y tensión del arco narrativo.
+- Añadido `tests/balance.test.js` (6 tests) y script `npm run test:balance`.
+
+#### 9B — Contenido
+
+- Añadidas tablas de botín para zonas de Aldenmoor (`palacio_aldenmoor`, `slums_aldenmoor`) y Velcarn (`aldea_velcarn`, `fortaleza_coleccionista_velcarn`) en `src/data/lootTables.js`.
+- Añadidos drops para nuevos enemigos: `Cazador de Cicatrices` y `Sombra Maldita`.
+- Añadidos nuevos materiales y equipos regionales (tela real, runa oscura, cicatriz viva, manto de cicatriz, sable de cazador, etc.).
+
+#### 9C — Prompts
+
+- Añadida sección "M. Tensión de supervivencia" en `src/controllers/narrativeController.js` con referencia a *Sword Art Online*: muerte con peso real, economía y equipo importantes, NPCs de una sola vida, pero sin muertes injustas por una sola tirada.
+
 ---
 
-## 6. Flujo de ejemplo
+## 6. Deuda técnica atacada
+
+- **Versionado coherente**: `package.json`, `tauri.conf.json`, `Cargo.toml` y `version.json` ahora indican `2.0.0`.
+- **Esquema de guardado**: creado `src/systems/saveSchema.js` con validador formal de la estructura de `G`. Incluye tests en `tests/saveSchema.test.js`.
+- **Sin `catch {}` silenciosos**: reemplazados los 5 `catch` vacíos de `src/systems/audio.js`, `src/combat/combat.js` y `src/app.js` por logs estructurados (`console.warn`/`console.error`).
+- **Seguridad Tauri**: CSP y capabilities ya estaban configurados; se mantiene el alcance mínimo (`http://localhost:11434`, GitHub para actualizaciones).
+
+## 7. Flujo de ejemplo
 
 1. El jugador acepta una misión secundaria para ayudar a un aldeano.
 2. En lugar de avanzar la historia principal, viaja al bosque a **cazar**.
@@ -737,7 +1098,7 @@ WorldMemory = {
 
 ---
 
-## 7. Principios de desarrollo
+## 8. Principios de desarrollo
 
 El desarrollo de UMBRAL 2.0 se rige por los principios detallados en `AGENTS.md`. Los puntos esenciales son:
 

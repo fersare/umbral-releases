@@ -20,6 +20,7 @@ import { STORIES_DATA } from '../data/stories.js';
 import { ZONES } from '../data/worldMap.js';
 import { getActiveZones, getValidZones } from '../systems/world.js';
 import { getEquipBonuses } from '../systems/equipment.js';
+import { getCalendarSummary, getCurrentSeason } from '../systems/worldCalendar.js';
 import { initWorldMemory, getWorldMemory } from './worldMemoryController.js';
 import { TIME_LABELS, WEATHER_LABELS } from '../data/world.js';
 
@@ -184,8 +185,105 @@ function buildWorldMemoryContext() {
   return `\n═══ MEMORIA DEL MUNDO (relevante para esta historia) ═══\n${lines.join('\n')}\n═══════════════════════════════════════════════════════\n`;
 }
 
+/**
+ * Construye la memoria narrativa por capas.
+ * Capa 0: estado vital del jugador.
+ * Capa 1: mundo (zona, hora, clima, zonas válidas).
+ * Capa 2: NPCs vivos, muertos y romance.
+ * Capa 3: flags narrativos pendientes/resueltos.
+ * Capa 4: anclas emocionales recientes.
+ * Capa 5: arco narrativo actual.
+ * Capa 6: memoria del mundo (WorldMemory).
+ * @returns {string}
+ */
+function buildMemoryContext() {
+  const season = getCurrentSeason();
+  const npcSummary = (G.npcs || []).length
+    ? (G.npcs || []).filter(n => n.status !== 'dead').slice(0, 8).map(n => {
+        const mem = n.memory?.length ? ` ‹${n.memory[n.memory.length - 1].text}›` : '';
+        const loc = n.location ? ` @${n.location}` : '';
+        const mood = n.mood ? ` mood:${n.mood}` : '';
+        return `${n.name}(${n.role},${n.relation},af:${n.affinity}${mood}${loc}${mem})`;
+      }).join('; ')
+    : 'ninguno';
+  const npcDead = (G.npcs || []).filter(n => n.status === 'dead').map(n => n.name).join(', ') || null;
+  const romanceSummary = (G.romance || []).length
+    ? (G.romance || []).map(r => `- ${r.name}: afinidad ${r.affection}/100, etapa "${r.stage}"${(r.milestones || []).length ? ', hitos: ' + r.milestones.join(', ') : ''}`).join('\n')
+    : '- Sin intereses románticos aún';
+  const keyChoicesSummary = (G.keyChoices || []).length ? G.keyChoices.slice(-5).map(c => c.text).join('; ') : 'ninguna';
+  const flagsSummary = (G.worldFlags || []).length
+    ? G.worldFlags.slice(-10).map(f =>
+        `- [${f.id}] "${f.label}" (T${f.turn}, ${f.value})${f.resolved ? ` → RESUELTO T${f.resolvedTurn}: ${f.resolvedDesc}` : ' → PENDIENTE de consecuencia'}`
+      ).join('\n')
+    : '- Sin flags narrativos aún — las decisiones importantes los crearán.';
+  const anchorsSummary = (G.anchors || []).length
+    ? (G.anchors || []).slice(-6).map(a =>
+        `- [${a.type.toUpperCase()} | Turno ${a.turn} | ${a.scene}] "${a.summary}" — Emoción: ${a.emotion}${a.npc ? ` (involucra a ${a.npc})` : ''}`
+      ).join('\n')
+    : '- Sin momentos ancla registrados aún.';
+  const worldMemoryCtx = buildWorldMemoryContext();
 
-function buildSystemPrompt() {
+  return `
+═══ CAPA 1b — CALENDARIO Y ESTACIÓN ═══
+${getCalendarSummary()}
+Estación activa: ${season.label} (${season.desc})
+INSTRUCCIONES DE CALENDARIO:
+- Respeta la estación: invierno = frío/nieve/pasos difíciles; verano = sequía/tormentas; otoño = cosechas/tempestades; primavera = barro/renacimiento.
+- Si una misión tiene plazo (deadlineDay), la narrativa puede presionar al jugador cuando se acerque.
+- Usa "worldEvent" para eventos estacionales o programados si la escena lo amerita.
+
+═══ CAPA 2 — NPCs Y RELACIONES ═══
+Vivos: ${npcSummary}${npcDead ? '\nMuertos/desaparecidos: ' + npcDead + ' — sus muertes pesan en la narrativa' : ''}
+${romanceSummary}${G.married ? `\nCASADO con ${G.spouseName}` : ''}${(G.family || []).length ? '\nHijos: ' + G.family.map(f => `${f.name} (${f.role}, ${f.age} años, ${f.trait})`).join(', ') : ''}
+
+═══ CAPA 3 — FLAGS NARRATIVOS ═══
+Decisiones clave pasadas: ${keyChoicesSummary}
+${flagsSummary}
+INSTRUCCIONES DE FLAGS — OBLIGATORIAS:
+- Los flags PENDIENTES son deudas narrativas. El mundo DEBE reaccionar a ellos antes del final del acto.
+- Usa "worldFlag" en el JSON para crear un flag nuevo cuando el jugador tome una decisión de alto impacto.
+- Usa "resolveFlag" en el JSON cuando el mundo finalmente reaccione a un flag pendiente.
+- Las consecuencias NO llegan el mismo turno de la decisión — mínimo 3-5 turnos después, máximo dentro del mismo acto.
+- Un NPC puede mencionar un flag sin que el jugador lo haya pedido si la escena lo justifica.
+- Los flags de valor "dark" tienen prioridad de resolución.
+
+═══ CAPA 4 — MEMORIA EMOCIONAL (ANCHORS) ═══
+${anchorsSummary}
+INSTRUCCIONES DE MEMORIA — OBLIGATORIAS:
+- Los anchors son el peso emocional que el jugador carga. Úsalos para dar profundidad, no para repetir.
+- Un NPC puede mencionar un anchor sin que el jugador lo haya pedido si la escena lo justifica.
+- Un objeto, lugar o frase puede despertar un recuerdo — narra entonces un FLASHBACK (campo "flashback").
+- Si la tensión es alta y el jugador descansa, considera un SUEÑO perturbador (campo "dream").
+- En momentos de revelación o poder, considera una VISIÓN breve (campo "vision").
+- REGLAS de activación:
+  • "flashback": cuando el jugador toca/ve algo relacionado con un anchor existente, o tensión ≥ 7.
+  • "dream": solo si timeAdvance=true (pasó la noche) y hay al menos 1 anchor de tipo traición/perdida/culpa.
+  • "vision": en momentos de poder, santuarios, o cuando se siembra un giro importante.
+  • Máximo 1 de estos por turno. Nunca dos seguidos del mismo tipo.
+  • Son textos de 1 párrafo en pasado, primera persona interior, que terminan abruptamente.
+- Usa "anchorEvent" para registrar momentos que merezcan ser recordados.
+
+═══ CAPA 5 — ARCO NARRATIVO ACTUAL ═══
+- Acto: ${(G.arc || { act: 1 }).act}/3 (${['', 'Introducción — establece, presenta, construye misterio', 'Confrontación — presiona, complica, niega salidas fáciles', 'Resolución — paga todo lo prometido, cierra ciclos'][G.arc.act]})
+- Tensión: ${G.arc.tension}/10 (${G.arc.tension <= 3 ? 'baja — construye lentamente' : G.arc.tension <= 6 ? 'media — mantén el pulso' : G.arc.tension <= 8 ? 'alta — presión máxima' : 'CRÍTICA — momento cumbre, no lo desperdicies'})
+- Amenaza latente: ${G.arc.looming || 'ninguna establecida aún'}
+- Giro pendiente: ${G.arc.pendingTwist ? 'SÍ — hay un giro preparado, despliégalo cuando la tensión lo justifique' : 'no'}
+- Turnos en este acto: ${G.arc.turnsInAct}
+- Pico de tensión alcanzado: ${G.arc.peakReached ? 'sí — el clímax pasó, la narrativa puede empezar a resolver' : 'no'}
+INSTRUCCIONES DE ARCO — OBLIGATORIAS:
+- En Acto 1: sembrar semillas, no cosecharlas. Cada escena debe dejar UNA pregunta sin responder.
+- En Acto 2: cada acción del jugador debe tener un costo visible. Ninguna solución es gratuita.
+- En Acto 3: pagar deudas narrativas. Los NPCs que sobrevivieron importan. Los misterios se resuelven.
+- Usa "tensionShift" (+1 a +3 en momentos de peligro/revelación, -1 a -2 en momentos de calma/victoria).
+- Usa "loomingThreat" para establecer o actualizar la amenaza que se acerca (frase corta, máx 12 palabras).
+- Usa "pendingTwist": true cuando la historia haya sembrado un giro que aún no se ha revelado.
+- Usa "actAdvance": true SOLO cuando la narrativa haya cumplido genuinamente el arco del acto actual.
+- La tensión NUNCA sube sin razón narrativa. NUNCA baja después de una derrota sin una pequeña victoria previa.
+${worldMemoryCtx ? `\n═══ CAPA 6 — MEMORIA DEL MUNDO ═══${worldMemoryCtx}` : ''}
+`;
+}
+
+export function buildSystemPrompt() {
   const cls = CLASSES[G.playerClass] || {};
   const equipBonus = getEquipBonuses();
   const npcSummary = (G.npcs||[]).length
@@ -684,84 +782,12 @@ MUNDO:
 - Zona actual: ${zoneName}
 - Zonas descubiertas: ${discoveredZoneNames}
 - Zonas disponibles en este mundo: ${getValidZones()}
-- Hora: ${TIME_LABELS[G.timeOfDay]} | Clima: ${WEATHER_LABELS[G.weather]}
-- NPCs vivos conocidos: ${npcSummary}${npcDead ? '\n- NPCs muertos/desaparecidos: ' + npcDead + ' — sus muertes pesan en la narrativa' : ''}
-- Decisiones clave pasadas: ${keyChoicesSummary}
-
-FLAGS NARRATIVOS — DECISIONES QUE EL MUNDO RECUERDA:
-${(G.worldFlags||[]).length
-  ? G.worldFlags.slice(-10).map(f =>
-      `- [${f.id}] "${f.label}" (T${f.turn}, ${f.value})${f.resolved ? ` → RESUELTO T${f.resolvedTurn}: ${f.resolvedDesc}` : ' → PENDIENTE de consecuencia'}`
-    ).join('\n')
-  : '- Sin flags narrativos aún — las decisiones importantes los crearán.'}
-
-INSTRUCCIONES DE FLAGS — OBLIGATORIAS:
-- Los flags PENDIENTES son deudas narrativas. El mundo DEBE reaccionar a ellos antes del final del acto.
-- Usa "worldFlag" en el JSON para crear un flag nuevo cuando el jugador tome una decisión de alto impacto.
-- Usa "resolveFlag" en el JSON cuando el mundo finalmente reaccione a un flag pendiente (NPC que lo menciona, zona que cambia, consecuencia que llega).
-- Las consecuencias NO llegan el mismo turno de la decisión — mínimo 3-5 turnos después, máximo dentro del mismo acto.
-- Un NPC puede mencionar un flag sin que el jugador lo haya pedido si la escena lo justifica.
-- Los flags de valor "dark" tienen prioridad de resolución — las decisiones oscuras dejan rastro más visible.
-
-ROMANCE:
-${(G.romance||[]).length ? (G.romance||[]).map(r => `- ${r.name}: afinidad ${r.affection}/100, etapa "${r.stage}"${(r.milestones||[]).length ? ', hitos: '+r.milestones.join(', ') : ''}`).join('\n') : '- Sin intereses románticos aún'}
-${G.married ? `- CASADO con ${G.spouseName}` : ''}
-${(G.family||[]).length ? '- Hijos: ' + G.family.map(f => `${f.name} (${f.role}, ${f.age} años, ${f.trait})`).join(', ') : ''}
+- Hora: ${TIME_LABELS[G.timeOfDay]} | Clima: ${WEATHER_LABELS[G.weather]} | ${getCalendarSummary()}
+${buildMemoryContext()}
 
 CONSUMABLES del jugador: ${(G.consumables||[]).filter(c=>c.qty>0).map(c=>`${c.name}(${c.qty})`).join(', ') || 'ninguno'}
 
-MEMORIA EMOCIONAL — MOMENTOS QUE PESAN:
-${(G.anchors||[]).length
-  ? (G.anchors||[]).slice(-6).map(a =>
-      `- [Turno ${a.turn} | ${a.type} | ${a.emotion}] "${a.summary}"${a.npc ? ` (involucra a ${a.npc})` : ''} — escena: "${a.scene}"`
-    ).join('\n')
-  : '- Ningún momento ancla registrado aún — la historia acaba de comenzar.'
-}
-
-INSTRUCCIONES DE MEMORIA EMOCIONAL — OBLIGATORIAS:
-- Los anchors son el peso acumulado de la historia. No los expliques — déjalos resonar.
-- Si el jugador toca, ve o menciona algo relacionado con un anchor existente (un objeto, lugar, nombre, situación), genera un FLASHBACK involuntario: breve (máx 1 párrafo), en pasado, entre asteriscos *así*. No lo anuncies.
-- Los sueños ocurren cuando "timeAdvance":true Y tensión >= 6. Narra el sueño como visión fragmentada, también entre asteriscos, antes de la escena principal.
-- Un anchor nuevo se registra cuando sucede algo de alto impacto emocional: traición, pérdida, revelación, victoria imposible, promesa hecha o rota. Usa "anchorEvent" en el JSON.
-- Máximo 1 anchor por turno. No fuerces anchors en escenas neutras.
-- Los anchors de NPCs muertos o traicionados tienen prioridad — el mundo los recuerda aunque el jugador no lo pida.
-
-ARCO NARRATIVO ACTUAL:
-- Acto: ${(G.arc||{act:1}).act}/3 (${['','Introducción — establece, presenta, construye misterio','Confrontación — presiona, complica, niega salidas fáciles','Resolución — paga todo lo prometido, cierra ciclos'][G.arc.act]})
-- Tensión: ${G.arc.tension}/10 (${G.arc.tension <= 3 ? 'baja — construye lentamente' : G.arc.tension <= 6 ? 'media — mantén el pulso' : G.arc.tension <= 8 ? 'alta — presión máxima' : 'CRÍTICA — momento cumbre, no lo desperdicies'})
-- Amenaza latente: ${G.arc.looming || 'ninguna establecida aún'}
-- Giro pendiente: ${G.arc.pendingTwist ? 'SÍ — hay un giro preparado, despliégalo cuando la tensión lo justifique' : 'no'}
-- Turnos en este acto: ${G.arc.turnsInAct}
-- Pico de tensión alcanzado: ${G.arc.peakReached ? 'sí — el clímax pasó, la narrativa puede empezar a resolver' : 'no'}
-
-INSTRUCCIONES DE ARCO — OBLIGATORIAS:
-- En Acto 1: sembrar semillas, no cosecharlas. Cada escena debe dejar UNA pregunta sin responder.
-- En Acto 2: cada acción del jugador debe tener un costo visible. Ninguna solución es gratuita.
-- En Acto 3: pagar deudas narrativas. Los NPCs que sobrevivieron importan. Los misterios se resuelven.
-- Usa "tensionShift" (+1 a +3 en momentos de peligro/revelación, -1 a -2 en momentos de calma/victoria).
-- Usa "loomingThreat" para establecer o actualizar la amenaza que se acerca (frase corta, máx 12 palabras).
-- Usa "pendingTwist": true cuando la historia haya sembrado un giro que aún no se ha revelado.
-- Usa "actAdvance": true SOLO cuando la historia haya cumplido su arco de acto actual (momento de umbral narrativo real, no por tiempo transcurrido).
-- La tensión NUNCA sube sin razón narrativa. NUNCA baja después de una derrota sin una pequeña victoria previa.
-
-MEMORIA EMOCIONAL — MOMENTOS ANCLA:
-${(G.anchors||[]).length
-  ? (G.anchors||[]).slice(-6).map(a => `- [${a.type.toUpperCase()} | Turno ${a.turn} | ${a.scene}] "${a.summary}" — Emoción: ${a.emotion}`).join('\n')
-  : '- Sin momentos ancla registrados aún.'}
-
-INSTRUCCIONES DE MEMORIA — OBLIGATORIAS:
-- Los anchors son el peso emocional que el jugador carga. Úsalos para dar profundidad, no para repetir.
-- Un NPC puede mencionar un anchor sin que el jugador lo haya pedido si la escena lo justifica.
-- Un objeto, lugar o frase puede despertar un recuerdo — narra entonces un FLASHBACK (campo "flashback").
-- Si la tensión es alta y el jugador descansa, considera un SUEÑO perturbador (campo "dream").
-- En momentos de revelación o poder, considera una VISIÓN breve (campo "vision").
-- REGLAS de activación:
-  • "flashback": cuando el jugador toca/ve algo relacionado con un anchor existente, o tensión ≥ 7.
-  • "dream": solo si timeAdvance=true (pasó la noche) y hay al menos 1 anchor de tipo traición/perdida/culpa.
-  • "vision": en momentos de poder, santuarios, o cuando se siembra un giro importante.
-  • Máximo 1 de estos por turno. Nunca dos seguidos del mismo tipo.
-  • Son textos de 1 párrafo en pasado, primera persona interior, que terminan abruptamente.
-- Usa "anchorEvent" para registrar momentos que merezcan ser recordados:
+ZONAS VÁLIDAS del mapa (usa estos IDs exactos en "newZone"):
 
 ZONAS VÁLIDAS del mapa (usa estos IDs exactos en "newZone"):
 ${getValidZones()}
@@ -790,8 +816,9 @@ E. EL MUNDO RESPONDE AL ALINEAMIENTO MORAL (${moralLabel})
    - Alineamiento equilibrado (40-60): el mundo es ambiguo. Los NPCs no saben qué esperar. Esto genera fricción natural — buena para la narrativa.
    - Alineamiento luminoso (61-100): los NPCs confían más rápido, pero las expectativas son más altas. Las caídas morales duelen más porque contrastan.
 
-F. EL CLIMA Y LA HORA SON PERSONAJES
-   Hora actual: ${TIME_LABELS[G.timeOfDay]}. Clima: ${WEATHER_LABELS[G.weather]}.
+F. EL CLIMA, LA HORA Y LA ESTACIÓN SON PERSONAJES
+   Hora actual: ${TIME_LABELS[G.timeOfDay]}. Clima: ${WEATHER_LABELS[G.weather]}. ${getCalendarSummary()}.
+   La estación afecta el tono y las dificultades: invierno endurece viajes y combates, verano trae sequía y tormentas, otoño es cosecha y despedida, primavera es barro y renacimiento.
    No los menciones como datos — intégralos como atmósfera. Una traición bajo lluvia no se describe igual que una traición al amanecer. Un combate en la niebla tiene reglas distintas que uno bajo el sol. Si el clima es tormenta y el jugador acaba de tomar una decisión oscura, el mundo ya sabe.
 
 G. RITMO NARRATIVO — VELOCIDAD Y PAUSA
@@ -813,12 +840,120 @@ J. NOMBRE DEL JUGADOR — REGLA CRÍTICA
    El nombre del jugador es "${G.playerName}". Los NPCs SOLO pueden pronunciarlo si el jugador se presentó explícitamente en esta sesión. Mientras no lo haya hecho, los NPCs dicen "tú", "forastero", "viajero", o el apelativo que el contexto justifique. NUNCA inventes que un NPC sabe el nombre sin que el jugador lo haya dicho.
    En Re:Zero: el jugador NO es Subaru Natsuki. Ningún NPC llama al jugador "Subaru". Rem usa "[nombre]-kun" solo tras presentación. Hasta entonces: "tú".
 
-K. RESPONDE EN FORMATO JSON EXACTO:
+K. RAZONAMIENTO OCULTO (campo "reasoning"):
+   Antes de escribir, razona brevemente en este campo qué consecuencias narrativas, emocionales y mecánicas tiene la situación actual. No lo repitas en "narration". El jugador NO ve este campo; sirve para mantener coherencia de director.
+   Ejemplo: "El jugador acaba de amenazar al mercader. Eso dañará su reputación en este pueblo y puede cerrarle misiones del Gremio durante 3-5 turnos."
+
+L. MOMENTOS DE TENSIÓN (campo "tensionMoment"):
+   Cuando la tensión del arco sea alta (≥ 6), haya una decisión irreversible o un NPC presente una elección difícil, DEVUELVE un Momento de Tensión. El sistema pausará la narrativa y mostrará las opciones al jugador.
+   Estructura:
+   {
+     "id": "snake_case_unico",
+     "title": "Título dramático del momento",
+     "description": "Situación en 1-2 párrafos. Sin decir qué elegir.",
+     "choices": [
+       {
+         "id": "opcion_a",
+         "text": "Texto del botón para el jugador",
+         "consequencePreview": "Pista breve del coste o riesgo (ej: "Requiere confianza con Lira; puede dañar tu reputación").",
+         "cost": {"hp":0,"mp":0,"gold":0,"morality":0,"timeHours":0,"itemId":null},
+         "skillCheck": {"attribute":"cha","difficulty":15} // opcional
+       }
+     ]
+   }
+   Reglas:
+   - Mínimo 2, máximo 4 opciones.
+   - Al menos una opción debe tener un coste real o un riesgo narrativo.
+   - No uses "tensionMoment" en combate; ahí el combate ya es la tensión.
+    - Tras la elección del jugador, la IA recibirá el resultado y continuará la escena.
+
+ M. TENSIÓN DE SUPERVIVENCIA (referencia: Sword Art Online)
+    El peligro de muerte debe sentirse real: cada combate puede ser el último, el equipo y la economía importan, y los NPCs tienen una sola vida.
+    Sin embargo, nunca mates al jugador por una sola mala tirada. La amenaza debe ser creíble, no injusta. Que el mundo pese, no que lo aplaste al azar.
+
+ N. IA DIRECTORA — MISIONES SECUNDARIAS (campo "directorQuest"):
+   Cuando la escena presente una oportunidad narrativa clara (alguien pide ayuda, surge un rumor, un NPC necesita algo, el jugador descubre un misterio), puedes ofrecer una misión secundaria dinámica.
+   Estructura:
+   {
+     "id": "director_unico",
+     "title": "Título de la misión",
+     "hook": "Por qué surge y quién la ofrece (1-2 líneas).",
+     "type": "hunt|gather|escort|explore|investigate|bounty|custom",
+     "targetDesc": "Descripción del objetivo narrativo",
+     "targetZone": "zona_id|null",
+     "targetNPC": "nombre|null",
+     "suggestedSteps": ["Paso 1", "Paso 2"],
+     "urgency": "baja|media|alta|urgente",
+     "rewardPreview": "Recompensa estimada en tono narrativo",
+     "conditionDescription": "Condición de éxito clara"
+   }
+   Reglas:
+   - Solo emite una misión si tiene sentido narrativo; no fuerces una en cada turno.
+   - El jugador podrá aceptarla o rechazarla. Si la rechaza, no se pierde la narración.
+   - Para type "custom" describe el objetivo en targetDesc.
+
+O. MOTOR DE CONSECUENCIAS (campo "consequences"):
+   Cuando la acción del jugador deba tener un impacto mecánico real en el mundo, devuelve un array de consecuencias. El sistema las aplicará automáticamente.
+   Tipos soportados:
+   - reputation: target = factionId, delta = +/- reputación.
+   - zone: target = zoneId, delta = +/- peligro/control, value opcional para estado ('segura','peligrosa','hostil','destruida').
+   - npc: target = nombre, delta = +/- disposición, value = true/false para vivo/muerto.
+   - flag: target = flagId, value = true/false para activar/desactivar.
+   - economy: target = zoneId, delta = +/- multiplicador de precios (0.05 pasos).
+   - relationship: target = npcName, delta = +/- puntos de romance/confianza.
+   - world: target = eventId, value = true para registrar un evento mundial. Añade "reason" como descripción.
+   - custom: target libre, reason obligatorio (solo se muestra al jugador, no afecta estado).
+   Ejemplo:
+   [{"type":"reputation","target":"gremio_aventureros","delta":-5,"reason":"Amenazaste al alguacil"}]
+
+Q. ROMANCE ESTRUCTURADO: HITOS (campo "romanceMilestone"):
+   Cuando una interacción con un interés romántico o NPC cercano cruce un umbral emocional significativo, devuelve un hito. Esto pausará la narrativa y mostrará un momento especial.
+   Estructura:
+   {
+     "npcName": "Nombre del NPC",
+     "avatar": "emoji",
+     "stage": "stranger|friend|crush|lover|partner|married",
+     "milestone": "Título breve del momento (ej: "Primera confianza", "Una mirada que lo dice todo")",
+     "affectionChange": 5,
+     "unlockedTopics": ["pasado", "miedos", "familia"],
+     "narration": "Texto corto que describe el momento (1 párrafo)"
+   }
+   Reglas:
+   - No fuerces hitos; deben surgir de momentos narrativos con peso emocional real.
+   - El romance avanza lentamente. Evita saltos de 0 a "amante" en pocos turnos.
+   - Si el jugador ya tiene pareja/cónyuge, los nuevos hitos románticos deben tener consecuencias narrativas.
+
+R. DIÁLOGO ÍNTIMO (ventana aparte, no campo JSON):
+   Cuando un hito desbloquea temas íntimos o el jugador use el comando /hablar [nombre], el sistema abrirá una ventana de diálogo privado con ese NPC.
+   Durante el diálogo íntimo:
+   - La IA interpreta únicamente al NPC, no narra escenas externas.
+   - Puedes usar el campo "romanceUpdate" para ajustar afinidad.
+   - Puedes usar "consequences" para cambiar relaciones o flags.
+   - Si el jugador toca un tema no desbloqueado, el NPC puede evadirlo o reaccionar con cautela.
+
+S. EVENTOS MUNDIALES / DE ZONA (campo "worldEvent"):
+   Cuando la narrativa produzca un acontecimiento que deba persistir y ofrecerle al jugador una decisión (asalto, plaga, descubrimiento, crisis), devuelve un evento de zona.
+   Estructura:
+   {
+     "id": "bandit_raid|monster_surge|corruption_spread|trade_boom|ruins_uncovered|custom_unico",
+     "name": "Título del evento",
+     "desc": "Qué está pasando y por qué importa (1-2 líneas).",
+     "zoneId": "id_de_zona|null",
+     "icon": "emoji",
+     "expiresAfterDays": 3
+   }
+   Reglas:
+   - Si el id coincide con una plantilla conocida, el sistema usará sus opciones de resolución.
+   - Si es un id nuevo, se generará un evento genérico con opciones de investigar/ignorar.
+   - No fumes eventos en cada turno; deben tener peso narrativo.
+
+T. RESPONDE EN FORMATO JSON EXACTO:
    — Cuando el jugador viaje a otra zona, usa "newZone" con el ID exacto de la lista de zonas válidas.
    — Usa "timeAdvance": true cuando pase tiempo narrativo significativo (dormir, viaje largo, elipsis).
    — Solo devuelve JSON válido. Sin texto fuera del JSON.
 
 {
+  "reasoning": "Razonamiento interno breve del narrador/director (no visible para el jugador)",
   "narration": "Texto narrativo (1-4 párrafos dramáticos)",
   "scene": "Nombre corto de la escena",
   "chapter_name": "Solo si el capítulo cambia, null si no",
@@ -862,7 +997,12 @@ K. RESPONDE EN FORMATO JSON EXACTO:
   "time_skip": null,
   "worldFlag": null,
   "resolveFlag": null,
-  "worldMemory": null
+  "worldMemory": null,
+  "tensionMoment": null,
+  "directorQuest": null,
+  "consequences": null,
+  "romanceMilestone": null,
+  "worldEvent": null
 }
 
 CAMPOS:
@@ -885,6 +1025,15 @@ CAMPOS:
 
 CAMPOS DE ARCO NARRATIVO:
 - "tensionShift": número entre -3 y +3. +1/+2 en revelaciones, peligro, traiciones. -1/-2 en victorias, momentos de calma, resoluciones parciales. 0 si la escena es neutra.
+
+CAMPOS DE FASE 3:
+- "tensionMoment": Momento de Tensión con choices estructuradas. null si no aplica.
+- "directorQuest": Misión secundaria ofrecida por la IA directora. null si no aplica.
+- "consequences": Array de consecuencias mecánicas a aplicar automáticamente. null si no aplica.
+- "romanceMilestone": Hito romántico estructurado que desbloquea temas íntimos. null si no aplica.
+
+CAMPOS DE FASE 4:
+- "worldEvent": Evento de zona/mundo que ofrece opciones de resolución. null si no aplica.
 - "loomingThreat": string corto (máx 12 palabras) que describe la amenaza que se acerca. Actualízalo cuando cambie. null si no hay nada nuevo.
 - "pendingTwist": true si la historia acaba de sembrar un giro sin revelar. false cuando el giro se desplegó. null si no aplica.
 - "actAdvance": true ÚNICAMENTE cuando la narrativa ha completado genuinamente el arco del acto actual — un umbral real, no solo turnos transcurridos.
@@ -925,4 +1074,74 @@ HABILIDADES DEL MUNDO: "newSkill" con IDs: "rugido_abismo", "velo_sombras", "mar
 
 Solo devuelve JSON válido, sin texto fuera del JSON.`
 ;}
+
+/**
+ * Predice las consecuencias narrativas de una acción hipotética.
+ * No muta el estado del juego.
+ *
+ * @param {string} query — acción hipotética del jugador (sin el prefijo /prediccion)
+ * @returns {Promise<{ok:boolean, prediction?:string, reasoning?:string, error?:string}>}
+ */
+export async function predictConsequence(query) {
+  if (!query || typeof query !== 'string') {
+    return { ok: false, error: 'Consulta vacía' };
+  }
+
+  const cls = CLASSES[G.playerClass] || {};
+  const equipBonus = getEquipBonuses();
+  const zoneName = ZONES[G.currentZone]?.name || G.currentZone;
+  const story = STORIES_DATA[G.storyId] || STORIES_DATA['umbral'];
+
+  const predictionSystemPrompt = `Eres el narrador-director de ${story.title}. El jugador quiere saber qué PASARÍA SI hiciera algo, sin que la acción tenga efecto real todavía.
+
+JUGADOR:
+- Nombre: ${G.playerName}
+- Clase: ${cls.label || G.playerClass}
+- Nivel: ${G.level}
+- HP: ${G.hp}/${G.maxHp} | MP: ${G.mp}/${G.maxMp}
+- Fuerza: ${G.str}(+${equipBonus.str}) | Magia: ${G.mag}(+${equipBonus.mag}) | Agilidad: ${G.agi}(+${equipBonus.agi}) | Vitalidad: ${G.vit}(+${equipBonus.vit})
+- Alineamiento moral: ${G.morality}/100 (0=oscuro, 100=luz)
+- Zona actual: ${zoneName}
+- Hora: ${TIME_LABELS[G.timeOfDay]} | Clima: ${WEATHER_LABELS[G.weather]} | ${getCalendarSummary()}
+- Escena: ${G.scene || '—'}
+${buildMemoryContext()}
+
+INSTRUCCIONES PARA LA PREDICCIÓN:
+- Analiza la acción hipotética del jugador como director de RPG, no como narrador en tiempo real.
+- Sé concreto: indica probabilidades aproximadas, costes probables y consecuencias narrativas a corto plazo (1-3 turnos).
+- No escribas una historia; escribe un análisis breve y útil.
+- Considera NPCs presentes, flags pendientes, anclas emocionales y tensión actual.
+- Si la acción implica un skill check, indica qué atributo regiría y la dificultad aproximada.
+- Si la acción podría desencadenar combate, indícalo.
+- Si la acción viola flags o relaciones, indica el riesgo.
+
+RESPONDE ÚNICAMENTE EN ESTE JSON:
+{
+  "reasoning": "Tu razonamiento interno breve",
+  "prediction": "Análisis para el jugador (2-4 párrafos claros)"
+}`;
+
+  const result = await callNarrative({
+    userMsg: `¿Qué pasaría si ${query}?`,
+    systemPrompt: predictionSystemPrompt,
+    history: [],
+    maxTokens: 1200,
+  });
+
+  if (!result.ok) {
+    return { ok: false, error: getNarrativeErrorMessage(result.error) };
+  }
+
+  try {
+    const parsed = JSON.parse(result.text.trim());
+    return {
+      ok: true,
+      prediction: parsed.prediction || 'El destino no se revela con claridad...',
+      reasoning: parsed.reasoning || '',
+    };
+  } catch (e) {
+    // Fallback: devolver el texto crudo como predicción
+    return { ok: true, prediction: result.text };
+  }
+}
 

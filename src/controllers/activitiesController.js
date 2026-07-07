@@ -15,10 +15,10 @@
 
 import { G, getDay } from '../state.js';
 import { advanceMinutes } from '../systems/time.js';
-import { getZone, RESOURCES, getZoneStateFor } from '../data/worldMap.js';
+import { getZone, RESOURCES } from '../data/worldMap.js';
+import { getZoneStateFor } from './mapController.js';
 import { reportExplore, reportInvestigate } from './questController.js';
-import { getPriceMultiplier, changeReputation } from './economyController.js';
-import { getFactionsForZone } from '../data/factions.js';
+import { getPriceMultiplier, changeReputation, getFactionsForZone } from './economyController.js';
 import {
   ACTIVITY_TYPES,
   HUNT_BEASTS,
@@ -27,6 +27,9 @@ import {
   GUARD_EVENTS,
   getActivity,
 } from '../data/activities.js';
+import { getZoneLootTable, rollLootTable } from '../data/lootTables.js';
+import { applyLoot } from '../systems/lootEngine.js';
+import { addItem } from '../systems/inventoryManager.js';
 
 /**
  * Inicializa el estado de actividades si no existe.
@@ -74,16 +77,7 @@ function pickWeighted(items) {
 }
 
 function addToInventory(item) {
-  if (!G.inventory2 || typeof G.inventory2 !== 'object') {
-    G.inventory2 = { weapons: [], armors: [], accessories: [], materials: [], consumables: [], questItems: [], misc: [] };
-  }
-  const mats = G.inventory2.materials;
-  const existing = mats.find(m => m.id === item.id);
-  if (existing) {
-    existing.qty = (existing.qty || 1) + (item.qty || 1);
-  } else {
-    mats.push({ ...item, type: 'material' });
-  }
+  addItem(item);
 }
 
 function advanceActivityTime(minutes) {
@@ -186,24 +180,20 @@ function doGather(zone) {
     return { type: 'nothing', message: 'No encontraste nada útil en esta zona.' };
   }
 
-  const resourceId = resources[Math.floor(Math.random() * resources.length)];
-  const table = GATHER_TABLES[resourceId] || GATHER_TABLES.default;
-  const entry = table[Math.floor(Math.random() * table.length)];
-  let qty = roll(entry.qty[0], entry.qty[1]) + state.resourceBonus;
-  qty = Math.max(1, qty);
+  // Fase 5B: tabla de botín de zona para recolección
+  const table = getZoneLootTable(zone.id);
+  const luckBonus = (state.resourceBonus || 0) * 0.05;
+  const loot = applyLoot(rollLootTable(table, 1 + Math.floor(Math.random() * 2), luckBonus));
 
-  const item = {
-    id: entry.id,
-    name: entry.name,
-    icon: entry.icon,
-    qty,
-  };
-  addToInventory(item);
+  if (!loot.length) {
+    return { type: 'nothing', message: 'No encontraste nada útil en esta zona.' };
+  }
 
+  const lines = loot.map(l => l.text).join(', ');
   return {
     type: 'items',
-    items: [item],
-    message: `Recolectaste ${qty}× ${entry.icon} ${entry.name}${state.resourceBonus > 0 ? ' (abundancia por estado de zona)' : ''}.`,
+    items: loot.map(l => l.item).filter(Boolean),
+    message: `Recolectaste: ${lines}${state.resourceBonus > 0 ? ' (abundancia por estado de zona)' : ''}.`,
   };
 }
 
@@ -213,9 +203,10 @@ function doExploreRuins(zone) {
   const event = pickWeighted(RUIN_EVENTS);
 
   if (event.type === 'loot') {
-    const gold = Math.round((roll(event.gold[0], event.gold[1]) + (zone.danger || 1) * 3) * state.lootMult);
-    G.gold += gold;
-    return { type: 'gold', amount: gold, message: `${event.desc} Ganaste ${gold}g.` };
+    const table = getZoneLootTable(zone.id);
+    const loot = applyLoot(rollLootTable(table, 1 + Math.floor(Math.random() * 2), (state.lootMult - 1) * 0.1));
+    const lines = loot.map(l => l.text).join(', ');
+    return { type: 'items', items: loot.map(l => l.item).filter(Boolean), message: `${event.desc} Encontraste: ${lines || 'nada'}.` };
   }
 
   if (event.type === 'clue') {

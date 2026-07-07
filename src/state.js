@@ -21,6 +21,53 @@ export const STATE_SCHEMA_VERSION = 7;
 // ═══════════════════════════════════════════════════════════
 
 /**
+ * Estado inicial avanzado de combate (Fase 2).
+ * @returns {object}
+ */
+export function createCombatState() {
+  return {
+    stance: 'balanced',
+    stanceCooldown: 0,
+    stanceLastChanged: 0,
+    focusWindowActive: false,
+    focusWindowEnd: 0,
+    focusAction: null,
+    comboMeter: 0,
+    comboCount: 0,
+    comboHitMax: 20,
+    comboSequence: [],
+    recentActions: [],
+    comboResetAt: 0,
+    maxComboCount: 0,
+    drama: 0,
+    heroicReady: false,
+    heroicUsed: false,
+    heroicActive: false,
+    heroicEnd: 0,
+    sequenceProcs: [],
+    currentPhase: 1,
+    phaseThresholds: [],
+    enemyParts: {},
+    allyOrders: {},
+    prepOpen: false,
+    environment: [],
+    rankData: {
+      hitsTaken: 0,
+      damageDealt: 0,
+      damageReceived: 0,
+      maxCombo: 0,
+      parries: 0,
+      dodges: 0,
+      environmentUsed: 0,
+      heroicMomentUsed: false,
+      turns: 0,
+      alliesAliveStart: 0,
+      alliesAliveEnd: 0,
+    },
+  };
+}
+
+/**
  * Crea un estado de juego limpio.
  *
  * @param {Object} [options]
@@ -99,6 +146,9 @@ export function createDefaultGameState(options = {}) {
     dodgeResult: 'none',
     defending: false,
 
+    // Estado avanzado de Fase 2 (posturas, combos, drama, ranking...)
+    combatState: createCombatState(),
+
     // Pasivas de clase en combate
     passive: {
       firstAttackUsed: false,
@@ -144,6 +194,9 @@ export function createDefaultGameState(options = {}) {
       accessory: null,
     },
 
+    // Sets de equipo guardables (Fase 5C)
+    equipmentSets: [],
+
     // ── PARTY, ALIADOS Y RELACIONES ──
     npcs: [],
     romance: [],
@@ -156,6 +209,7 @@ export function createDefaultGameState(options = {}) {
       active: [],
       reserve: [],
       compatibility: {},
+      synergy: {},
     },
 
     // ── CAMPAMENTO ──
@@ -199,6 +253,15 @@ export function createDefaultGameState(options = {}) {
       pendingEvents: [],
       discoveredZones: ['altar_septimo'],
       currentZone: 'altar_septimo',
+      memory: {
+        events: [],
+        destroyedZones: [],
+        deadNpcs: [],
+        risenFactions: [],
+        fallenFactions: [],
+        completedStories: [],
+        keyChoices: [],
+      },
     },
 
     // Mapa
@@ -235,6 +298,16 @@ export function createDefaultGameState(options = {}) {
       peakReached: false,
     },
 
+    // ── MOMENTOS DE TENSIÓN (Fase 3B) ──
+    tensionMoment: null,
+
+    // ── DIÁLOGO ÍNTIMO (Fase 3D) ──
+    intimacyMode: null,
+
+    // ── ENCUENTROS EMERGENTES (Fase 4A) ──
+    lastEncounterDay: -1,
+    lastEncounterZone: null,
+
     // ── MODO LIBRE ──
     freeModeTurnInterval: 4,
     freeModeActionsMax: 3,
@@ -250,9 +323,12 @@ export function createDefaultGameState(options = {}) {
     // ── SISTEMAS POR HISTORIA ──
     scars: 0,
     scarPower: 0,
+    cicatrizFlags: { scarMemories: [], factionChoice: null, ending: null },
     isCycling: false,
 
     curseDaysLeft: 21,
+    curseProgress: 0,
+    maldicionFlags: { aliviosUsados: 0, reyConfrontado: false, sacrificios: 0, ending: null },
     curseProgress: 0,
 
     bugLevel: 0,
@@ -265,7 +341,18 @@ export function createDefaultGameState(options = {}) {
     kisakiPlayerLv: 1,
     kisakiLordLv: 100,
 
+    // ── AVENTURERO DESDE CERO ──
+    guildRank: 'F',
+    guildRankPoints: 0,
+    aventureroFlags: {},
+    coliseumRecord: { wins: 0, losses: 0, currentTournament: null },
+
+    // ── EL RECIPIENTE ──
+    umbralCharge: 0,
+    recipienteFlags: { acceptedEchoes: [], deniedEchoes: [], forjaDecision: null, tyrantRejected: false, ending: null },
+
     ecos: [],
+    ecoFlags: { awakenedOrder: [], sealsResolved: [], sixthConfronted: false, ending: null },
     ecoInterference: null,
     activeEcoVoice: null,
     ecoTurnsSinceLastInterference: 0,
@@ -275,6 +362,7 @@ export function createDefaultGameState(options = {}) {
     divinePowerStability: 20,
     godName: null,
     divineBursts: 0,
+    diosRotoFlags: { fragments: [], factionInfluence: { justicieros_dios: 0, temerosos_dios: 0, exterminadores_dios: 0 }, confrontedSorvael: false, ending: null },
 
     aldricProgress: {
       lastCheckedTurn: 0,

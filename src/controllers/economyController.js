@@ -13,10 +13,11 @@
 // ═══════════════════════════════════════════════════════════
 
 import { G } from '../state.js';
-import { getFaction, getFactionsByRegion, getFactionsRelation } from '../data/factions.js';
-import { getZone } from '../data/worldMap.js';
-import { getZoneStateFor } from './mapController.js';
+import { FACTIONS, getFaction, getFactionsByRegion, getFactionsRelation } from '../data/factions.js';
+import { REGIONS, getZone, getZonesByRegion } from '../data/worldMap.js';
+import { getZoneStateFor, getZoneStatusEntry, initZoneStatus } from './mapController.js';
 import { showNotif } from '../ui/notifications.js';
+import { scaleRewardByLevel, scaleReputationByTension } from '../systems/balance.js';
 
 /**
  * Inicializa el estado de reputación y poder de facciones.
@@ -116,6 +117,17 @@ export function getPriceMultiplier(zoneId) {
 }
 
 /**
+ * Establece el multiplicador base de precios de una zona.
+ * @param {string} zoneId
+ * @param {number} value
+ */
+export function setPriceMultiplier(zoneId, value) {
+  initEconomy();
+  const state = getZoneStateFor(zoneId);
+  state.priceMult = Math.max(0.5, Math.min(3.0, value));
+}
+
+/**
  * Calcula el precio de una propiedad en una zona.
  * @param {string} zoneId
  * @param {number} basePrice
@@ -135,11 +147,17 @@ export function getPropertyPrice(zoneId, basePrice) {
 export function scaleQuestRewards(factionId, rewards) {
   initEconomy();
   const rep = getReputation(factionId);
-  const bonus = 1 + (rep / 200); // -50% a +50% según reputación
+  const repBonus = 1 + (rep / 200); // -50% a +50% según reputación
+  const levelScale = 1 + ((G.level || 1) - 1) * 0.05;
+  const tensionScale = 1 + (G.arc?.tension || 0) * 0.05;
+
+  const scaledGold = Math.round((rewards.gold || 0) * repBonus * levelScale * tensionScale);
+  const scaledXp = Math.round((rewards.xp || 0) * repBonus * levelScale * tensionScale);
+
   return {
-    gold: Math.round((rewards.gold || 0) * bonus),
-    xp: Math.round((rewards.xp || 0) * bonus),
-    reputation: rewards.reputation || 0,
+    gold: scaledGold,
+    xp: scaledXp,
+    reputation: scaleReputationByTension(rewards.reputation || 0, G.arc?.tension || 0),
   };
 }
 
@@ -168,4 +186,121 @@ export function getEconomySummary() {
     factionPower: { ...G.factionPower },
     currentZoneMult: G.currentZone ? getPriceMultiplier(G.currentZone) : 1.0,
   };
+}
+
+// ═══════════════════════════════════════════════════════════
+// PODER TERRITORIAL DE FACcIONES — Fase 4C
+// ═══════════════════════════════════════════════════════════
+
+/**
+ * Inicializa el control de facciones por zona.
+ * Cada zona parte controlada por la facción predominante de su región.
+ */
+export function initFactionInfluence() {
+  initEconomy();
+  initZoneStatus();
+
+  for (const regionId of Object.keys(REGIONS)) {
+    const factions = getFactionsByRegion(regionId);
+    const zones = getZonesByRegion(regionId);
+    const dominant = factions[0] || null;
+
+    for (const zone of zones) {
+      const entry = getZoneStatusEntry(zone.id);
+      if (!entry.factionControl) {
+        entry.factionControl = dominant ? dominant.id : 'independent';
+      }
+    }
+  }
+
+  recalcFactionPower();
+}
+
+/**
+ * Devuelve la facción que controla una zona.
+ * @param {string} zoneId
+ * @returns {string|null}
+ */
+export function getZoneControllingFaction(zoneId) {
+  initZoneStatus();
+  return getZoneStatusEntry(zoneId).factionControl || null;
+}
+
+/**
+ * Cambia el control de una zona a otra facción.
+ * @param {string} zoneId
+ * @param {string} factionId
+ */
+export function setZoneControl(zoneId, factionId) {
+  initZoneStatus();
+  const entry = getZoneStatusEntry(zoneId);
+  const old = entry.factionControl;
+  entry.factionControl = factionId;
+  if (old !== factionId) {
+    const faction = getFaction(factionId);
+    showNotif(`🏛️ ${getZone(zoneId)?.name || zoneId} bajo control de ${faction?.name || factionId}`, 'system');
+  }
+  recalcFactionPower();
+}
+
+/**
+ * Recalcula el poder de cada facción según cuántas zonas controla
+ * dentro de sus territorios declarados.
+ */
+export function recalcFactionPower() {
+  initEconomy();
+  initZoneStatus();
+
+  for (const faction of Object.values(FACTIONS)) {
+    const zones = getZonesByRegion(faction.territories).filter(z => faction.territories.includes(z.region));
+    if (zones.length === 0) continue;
+
+    let controlled = 0;
+    for (const z of zones) {
+      const entry = getZoneStatusEntry(z.id);
+      if (entry.factionControl === faction.id) controlled++;
+    }
+
+    // Poder base 20 + hasta 60 por control territorial + hasta 20 por reputación del jugador
+    const controlRatio = controlled / zones.length;
+    const repBonus = Math.max(-10, Math.min(10, (G.reputation[faction.id] || 0) / 10));
+    const newPower = Math.round(20 + controlRatio * 60 + repBonus);
+
+    G.factionPower[faction.id] = Math.max(0, Math.min(100, newPower));
+    G.worldState.factionPower[faction.id] = G.factionPower[faction.id];
+  }
+}
+
+/**
+ * Devuelve las zonas controladas por una facción.
+ * @param {string} factionId
+ * @returns {string[]}
+ */
+export function getControlledZones(factionId) {
+  initZoneStatus();
+  return Object.keys(G.worldState.zoneStatus).filter(zoneId => {
+    return G.worldState.zoneStatus[zoneId].factionControl === factionId;
+  });
+}
+
+/**
+ * Devuelve un resumen territorial por facción.
+ */
+export function getFactionTerritorySummary() {
+  initFactionInfluence();
+  const summary = {};
+  for (const faction of Object.values(FACTIONS)) {
+    const zones = getZonesByRegion(faction.territories).filter(z => faction.territories.includes(z.region));
+    const controlled = getControlledZones(faction.id);
+    summary[faction.id] = {
+      total: zones.length,
+      controlled: controlled.length,
+      controlledIds: controlled,
+      contested: zones.filter(z => {
+        const ctrl = getZoneStatusEntry(z.id).factionControl;
+        return ctrl && ctrl !== faction.id;
+      }).map(z => z.id),
+    };
+  }
+  return summary;
 }

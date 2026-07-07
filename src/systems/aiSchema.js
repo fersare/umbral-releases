@@ -37,6 +37,9 @@ export const AI_RESPONSE_SCHEMA = {
   chapter_name: { type: ['string', 'null'] },
   type: { type: 'string', enum: ['story', 'combat_start', 'combat_end', 'discovery', 'dramatic'] },
 
+  // ── RAZONAMIENTO OCULTO DE LA IA (Fase 3) ──
+  reasoning: { type: ['string', 'null'] },
+
   // ── CAMPOS NUMÉRICOS DE ESTADO ──
   hpChange: { type: 'number' },
   mpChange: { type: 'number' },
@@ -273,6 +276,112 @@ export const AI_RESPONSE_SCHEMA = {
   actAdvance: { type: 'boolean' },
   loomingThreat: { type: ['string', 'null'] },
   pendingTwist: { type: ['boolean', 'null'] },
+
+  // ── MOMENTOS DE TENSIÓN (Fase 3B) ──
+  tensionMoment: {
+    type: ['object', 'null'],
+    properties: {
+      id: { type: 'string', required: true },
+      title: { type: 'string', required: true },
+      description: { type: 'string', required: true },
+      choices: {
+        type: 'array',
+        required: true,
+        items: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', required: true },
+            text: { type: 'string', required: true },
+            consequencePreview: { type: 'string' },
+            cost: {
+              type: ['object', 'null'],
+              properties: {
+                hp: { type: 'number' },
+                mp: { type: 'number' },
+                gold: { type: 'number' },
+                morality: { type: 'number' },
+                timeHours: { type: 'number' },
+                itemId: { type: 'string' },
+              },
+            },
+            skillCheck: {
+              type: ['object', 'null'],
+              properties: {
+                attribute: { type: 'string', enum: ['str', 'mag', 'agi', 'vit', 'cha'], required: true },
+                difficulty: { type: 'number', required: true },
+              },
+            },
+          },
+          requiredProps: ['id', 'text'],
+        },
+      },
+    },
+    requiredProps: ['id', 'title', 'description', 'choices'],
+  },
+
+  // ── IA DIRECTORA: MISIONES SECUNDARIAS (Fase 3C) ──
+  directorQuest: {
+    type: ['object', 'null'],
+    properties: {
+      id: { type: 'string', required: true },
+      title: { type: 'string', required: true },
+      hook: { type: 'string', required: true },
+      type: { type: 'string', enum: ['hunt','gather','escort','explore','investigate','bounty','custom'], required: true },
+      targetDesc: { type: 'string' },
+      targetZone: { type: ['string', 'null'] },
+      targetNPC: { type: ['string', 'null'] },
+      suggestedSteps: { type: 'array', items: { type: 'string' } },
+      urgency: { type: 'string', enum: ['baja','media','alta','urgente'] },
+      rewardPreview: { type: 'string' },
+      conditionDescription: { type: 'string' },
+    },
+    requiredProps: ['id', 'title', 'hook', 'type'],
+  },
+
+  // ── MOTOR DE CONSECUENCIAS (Fase 3C) ──
+  consequences: {
+    type: ['array', 'null'],
+    items: {
+      type: 'object',
+      properties: {
+        type: { type: 'string', enum: ['reputation','zone','npc','flag','economy','relationship','world','custom'], required: true },
+        target: { type: ['string', 'null'] },
+        delta: { type: 'number' },
+        value: { type: ['string', 'boolean', 'number', 'null'] },
+        reason: { type: 'string' },
+      },
+      requiredProps: ['type', 'target'],
+    },
+  },
+
+  // ── ROMANCE ESTRUCTURADO: HITOS (Fase 3D) ──
+  romanceMilestone: {
+    type: ['object', 'null'],
+    properties: {
+      npcName: { type: 'string', required: true },
+      avatar: { type: 'string' },
+      stage: { type: 'string', required: true },
+      milestone: { type: 'string', required: true },
+      affectionChange: { type: 'number' },
+      unlockedTopics: { type: 'array', items: { type: 'string' } },
+      narration: { type: 'string' },
+    },
+    requiredProps: ['npcName', 'stage', 'milestone'],
+  },
+
+  // ── EVENTOS MUNDIALES / DE ZONA (Fase 4B) ──
+  worldEvent: {
+    type: ['object', 'null'],
+    properties: {
+      id: { type: 'string', required: true },
+      name: { type: 'string', required: true },
+      desc: { type: 'string', required: true },
+      zoneId: { type: ['string', 'null'] },
+      icon: { type: 'string' },
+      expiresAfterDays: { type: 'number' },
+    },
+    requiredProps: ['id', 'name', 'desc'],
+  },
 
   // ── MEMORIA EMOCIONAL ──
   anchorEvent: {

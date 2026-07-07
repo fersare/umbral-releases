@@ -2,6 +2,8 @@
 // DATOS DE HISTORIAS Y CATEGORIAS
 // ═══════════════════════════════════════════════════════════
 
+import { applyTemplateDefaults, STORY_DURATIONS } from './storyTemplate.js';
+
 const STORIES_DATA = {
   // ── ESTÁNDAR ──
   eco: {
@@ -11,6 +13,7 @@ const STORIES_DATA = {
     tone:'Psicológico · Oscuro · Identidad fragmentada',
     icon:'👁️',
     available: true,
+    startZone: 'altar_septimo',
     chapters: ['El Último Ritual','La Voz que No Es Tuya','Fragmentos','El Eco que Quiere Vivir','Lo Que Hicieron Antes','El Séptimo Decide','Después del Séptimo'],
     modifiers: {
       xpMult: 1.6,
@@ -20,20 +23,65 @@ const STORIES_DATA = {
       startItems: [{ name:'Fragmento del Primero', icon:'💎', desc:'Un eco del primer invocado. Calienta en tu mano como si tuviera vida propia.' }],
     },
     systemContext: `El mundo es Vaelith, que lleva 200 años invocando héroes. El jugador es el séptimo invocado. Los seis anteriores dejaron Ecos — memorias activas que viven dentro del jugador, dándole habilidades pero también traumas. El jugador sube de nivel más rápido que lo normal pero empieza más débil. Los Ecos tienen personalidad propia y a veces toman el control brevemente. En orden: Kael(guerrero), Lira(maga), Sael(niño), Vorn(traicionado/conflictivo), Sera(diplomática), Sexto(espejo del jugador). El mundo los recibió sin celebración — hay terror, no esperanza.`,
-    zones: {
-      altar_septimo:    { name:'Altar del Séptimo',    x:50, y:55, color:'#9b72cf', icon:'👁️', connections:['ciudad_vaelith','bosque_ecos'], desc:'Donde fuiste invocado. El suelo aún vibra con los seis anteriores.' },
-      ciudad_vaelith:   { name:'Ciudad de Vaelith',    x:50, y:72, color:'#5dade2', icon:'🏙️', connections:['altar_septimo','mercado_sombras','templo_invocacion'], desc:'La ciudad que lleva 200 años esperando un héroe.' },
-      bosque_ecos:      { name:'Bosque de los Ecos',   x:28, y:42, color:'#27ae60', icon:'🌲', connections:['altar_septimo','ruinas_kael'], desc:'Los árboles susurran con voces de los seis anteriores.' },
-      ruinas_kael:      { name:'Ruinas de Kael',       x:15, y:25, color:'#aa8855', icon:'⚔️', connections:['bosque_ecos','torre_lira'], desc:'Lo que quedó del primer invocado. El guerrero que todo lo sacrificó.' },
-      torre_lira:       { name:'Torre de Lira',        x:30, y:10, color:'#cc88ff', icon:'🔮', connections:['ruinas_kael','abismo_vorn'], desc:'La maga que reescribió las leyes de la magia antes de perderse.' },
-      abismo_vorn:      { name:'Abismo de Vorn',       x:62, y:15, color:'#cc4422', icon:'🕳️', connections:['torre_lira','cima_sera'], desc:'El traicionado. Aquí su rabia abrió una grieta en el mundo.' },
-      cima_sera:        { name:'Cima de Sera',         x:80, y:22, color:'#ffd700', icon:'🕊️', connections:['abismo_vorn','mercado_sombras'], desc:'La diplomática construyó paz aquí. Y fue consumida por ello.' },
-      mercado_sombras:  { name:'Mercado de Sombras',   x:75, y:60, color:'#886644', icon:'🏪', connections:['ciudad_vaelith','cima_sera','camara_sexto'], desc:'Donde se comercia con memorias y poderes de los caídos.' },
-      templo_invocacion:{ name:'Templo de Invocación', x:35, y:72, color:'#d4af37', icon:'🏛️', connections:['ciudad_vaelith','espejo_sael'], desc:'El origen del ritual. Aquí comenzó todo hace 200 años.' },
-      espejo_sael:      { name:'Jardín de Sael',       x:18, y:62, color:'#88ffcc', icon:'🌸', connections:['templo_invocacion','bosque_ecos'], desc:'El niño invocado que nunca quiso ser héroe. Su jardín aún florece.' },
-      camara_sexto:     { name:'Cámara del Sexto',     x:88, y:45, color:'#ff88aa', icon:'🪞', connections:['mercado_sombras'], desc:'El espejo del jugador. El más peligroso de todos.' },
+    cycle: {
+      duration: 'epic',
+      pillars: [
+        { id:'eco_p1', text:'Los seis invocados anteriores dejaron Ecos: memorias activas con trauma y poder propios.', nonNegotiable:true },
+        { id:'eco_p2', text:'El jugador es el Séptimo; hereda las habilidades de los anteriores pero también su fragmentación.', nonNegotiable:true },
+        { id:'eco_p3', text:'Cada Eco despertado ofrece una habilidad a cambio de influencia narrativa ocasional.', nonNegotiable:true },
+        { id:'eco_p4', text:'Vaelith mira al Séptimo con terror, no con esperanza; el ciclo de invocaciones es una carga, no un regalo.', nonNegotiable:true },
+        { id:'eco_p5', text:'El final depende de cuántos Ecos despiertas, cuántos sanas y cuántos dejas que te consuman.', nonNegotiable:true },
+      ],
+      mechanics: [
+        { id:'ecoAwakening', name:'Despertar de Ecos', description:'Cada uno de los seis invocados anteriores puede despertar como Eco con habilidad, color y trauma.', systems:['ecoEchoSystem','ecoController'] },
+        { id:'traumaResonance', name:'Resonancia del Trauma', description:'Los Ecos reaccionan ante situaciones similares a su muerte, activando eventos narrativos.', systems:['ecoEchoSystem'] },
+        { id:'interferenceSchedule', name:'Interferencia Programada', description:'Los Ecos despertados interfieren en la narrativa cada ciertos turnos según su personalidad.', systems:['ecoEchoSystem'] },
+        { id:'seventhChoice', name:'Decisión del Séptimo', description:'El final depende de cómo el jugador gestione la influencia de los Ecos y el ciclo de invocaciones.', systems:['ecoController'] },
+      ],
+      acts: [
+        {
+          order:1, name:'El Último Ritual', objective:'Sobrevivir a la invocación y comprender que no eres el primero.',
+          keyZones: ['altar_septimo','ciudad_vaelith','bosque_ecos'],
+          keyNpcs: ['Sacerdote Thalos','Eco de Kael'],
+          twists: [{ id:'twist_eco_1', description:'El primer Eco ya habla en tu cabeza antes de que termine el ritual.', consequenceType:'identity' }],
+          milestones: [{ id:'m_eco_1', description:'Despertar al Eco de Kael' }],
+          mainQuest: { id:'eco_act1', name:'El primer Eco', description:'Sobrevivir al ritual y contactar con el Eco de Kael.', rank:null },
+        },
+        {
+          order:2, name:'Peregrinaje de los Seis', objective:'Recorrer Vaelith para despertar o confrontar a los Ecos restantes.',
+          keyZones: ['ruinas_kael','torre_lira','abismo_vorn','cima_sera','espejo_sael','templo_invocacion'],
+          keyNpcs: ['Eco de Lira','Eco de Sael','Eco de Vorn','Eco de Sera','Eco del Sexto'],
+          twists: [{ id:'twist_eco_2', description:'Cada Eco quiere algo distinto: algunos te ayudan, otros te sabotean.', consequenceType:'party' }],
+          milestones: [{ id:'m_eco_2', description:'Despertar al menos tres Ecos adicionales' }],
+          mainQuest: { id:'eco_act2', name:'Peregrinaje', description:'Visitar las zonas de cada invocado anterior y decidir su destino.', rank:null },
+        },
+        {
+          order:3, name:'La Convergencia', objective:'Llegar al Mercado de Sombras y a la Cámara del Sexto.',
+          keyZones: ['mercado_sombras','camara_sexto'],
+          keyNpcs: ['Mercader de Memorias','Eco del Sexto'],
+          twists: [{ id:'twist_eco_3', description:'El Sexto es tu espejo; para vencerlo debes enfrentar la versión de ti que no quieres ser.', consequenceType:'identity' }],
+          milestones: [{ id:'m_eco_3', description:'Entrar a la Cámara del Sexto' }],
+          mainQuest: { id:'eco_act3', name:'La Convergencia', description:'Confrontar al Eco del Sexto y decidir si sellar, liberar o fusionar los Ecos.', rank:null },
+        },
+        {
+          order:4, name:'El Séptimo Decide', objective:'Elegir el destino del ciclo de invocaciones de Vaelith.',
+          keyZones: ['altar_septimo','camara_sexto'],
+          keyNpcs: ['Sacerdote Thalos','Eco del Sexto'],
+          twists: [{ id:'twist_eco_4', description:'El final no es salvar Vaelith; es decidir si el ciclo de invocaciones merece continuar.', consequenceType:'ending' }],
+          milestones: [{ id:'m_eco_4', description:'Dictar el veredicto final' }],
+          mainQuest: { id:'eco_act4', name:'El Séptimo Decide', description:'Decidir el destino de los Ecos y del ritual de invocación.', rank:null },
+        },
+      ],
+      endings: [
+        { id:'eco_salvador', name:'El Séptimo que Sella', description:'Sellas los Ecos dentro de ti, salvas Vaelith y cargas con la fragmentación para siempre.', condition:'Al menos 4 Ecos despiertos y traumas reconciliados.', type:'good', worldMemoryTag:'eco_salvador' },
+        { id:'eco_consumido', name:'Consumido por los Ecos', description:'Los seis Ecos toman el control y el Séptimo deja de existir como voluntad propia.', condition:'Permitir que la influencia de los Ecos supere un umbral crítico.', type:'bad', worldMemoryTag:'eco_consumido' },
+        { id:'eco_equilibrio', name:'Equilibrio Fragmentado', description:'Aceptas a los Ecos como parte de ti sin sellarlos; una coexistencia inestable pero real.', condition:'Despertar todos los Ecos sin dejar que ninguno domine.', type:'bittersweet', worldMemoryTag:'eco_equilibrio' },
+        { id:'eco_ruptura', name:'La Ruptura de Vaelith', description:'Liberas los Ecos al mundo, rompiendo el ciclo de invocaciones y abriendo una grieta.', condition:'Decidir liberar los Ecos en el altar.', type:'bad', worldMemoryTag:'eco_ruptura' },
+        { id:'eco_testigo', name:'Testigo del Ciclo', description:'Abandonas Vaelith sin resolver el destino de los Ecos. El ciclo sigue, pero tú ya no eres parte de él.', condition:'Llegar al final sin despertar al Sexto.', type:'secret', worldMemoryTag:'eco_testigo' },
+      ],
+      factions: ['eruditos_vaelith','secta_umbral','invocados'],
+      worldMemoryHooks: ['eco_awakened','eco_interference','eco_ending'],
     },
-    startZone: 'altar_septimo',
   },
 
   dios_roto: {
@@ -43,6 +91,7 @@ const STORIES_DATA = {
     tone:'Épico · Crisis de identidad · Grandioso por fuera',
     icon:'✦',
     available: true,
+    startZone: 'llanura_caida',
     chapters: ['Carne','Versiones','El Archivo','Lo Que Derribó a un Dios','Elegir Quién Ser','El Precio de Recordar','Un Dios que Cayó por Algo'],
     modifiers: {
       xpMult: 0.7,
@@ -52,20 +101,65 @@ const STORIES_DATA = {
       startItems: [{ name:'Fragmento de Divinidad', icon:'⚡', desc:'Un pedazo de lo que fuiste. Vibra con un poder que no reconoces pero que te reconoce a ti.' }],
     },
     systemContext: `El mundo es Aeturnis donde los dioses son reales, visibles y políticos. El jugador ERA una deidad que desapareció hace 33 años. Ahora en cuerpo humano sin recuerdos. Tres facciones: Justicieros(lo veneran), Temerosos(lo temen), Exterminadores(quieren matarlo). El antagonista es SORVAEL, dios plateado que tomó su lugar. El poder divino explota de forma DESCONTROLADA en momentos de crisis (HP<30% o decisiones épicas). Con cada fragmento de memoria recuperado el poder se estabiliza. El jugador puede elegir qué versión de sí mismo reconstruir.`,
-    zones: {
-      llanura_caida:    { name:'Llanura de la Caída',  x:50, y:58, color:'#9b72cf', icon:'✦', connections:['ciudad_mortales','templo_sorvael'], desc:'Donde el dios cayó. El cráter todavía humea.' },
-      ciudad_mortales:  { name:'Ciudad de los Mortales',x:50, y:78, color:'#5dade2', icon:'🏙️', connections:['llanura_caida','barrio_justicieros','mercado_dioses'], desc:'Los mortales que te veneraron, temen o quieren destruirte.' },
-      barrio_justicieros:{ name:'Barrio de Justicieros',x:28, y:68, color:'#ffd700', icon:'⚖️', connections:['ciudad_mortales','archivo_divino'], desc:'Los que te veneran y esperan que recuerdes quién eras.' },
-      templo_sorvael:   { name:'Templo de Sorvael',    x:72, y:40, color:'#c0c0c0', icon:'🏛️', connections:['llanura_caida','cumbre_dioses'], desc:'El dios plateado que tomó tu lugar. Su poder se construyó sobre tu ausencia.' },
-      archivo_divino:   { name:'Archivo Divino',       x:22, y:45, color:'#cc8844', icon:'📚', connections:['barrio_justicieros','raiz_memoria'], desc:'33 años de historia sin ti. Todo está aquí, si puedes leerlo.' },
-      raiz_memoria:     { name:'Raíz de Memoria',      x:15, y:28, color:'#88ccff', icon:'🌿', connections:['archivo_divino','abismo_caida'], desc:'Donde los fragmentos de tu divinidad quedaron atrapados.' },
-      cumbre_dioses:    { name:'Cumbre de los Dioses', x:80, y:18, color:'#ffffaa', icon:'⛰️', connections:['templo_sorvael','trono_antiguo'], desc:'La asamblea divina. Te declararon muerto hace 33 años.' },
-      trono_antiguo:    { name:'Trono Antiguo',        x:60, y:8,  color:'#d4af37', icon:'👑', connections:['cumbre_dioses'], desc:'Tu trono. Vacío. Esperando.' },
-      mercado_dioses:   { name:'Mercado de Poderes',   x:72, y:72, color:'#cc4422', icon:'🔮', connections:['ciudad_mortales','exterminadores'], desc:'Se comercia con fragmentos de poder divino. Incluido el tuyo.' },
-      exterminadores:   { name:'Guarida Exterminadora',x:35, y:30, color:'#884444', icon:'💀', connections:['archivo_divino','mercado_dioses'], desc:'Los que llevan 33 años cazando lo que queda de ti.' },
-      abismo_caida:     { name:'Abismo de la Caída',   x:8,  y:15, color:'#440044', icon:'🕳️', connections:['raiz_memoria'], desc:'El lugar exacto donde algo te derribó. La respuesta está aquí.' },
+    cycle: {
+      duration: 'epic',
+      pillars: [
+        { id:'dios_roto_p1', text:'El jugador era una deidad; ahora es mortal sin recuerdos y el mundo sabe quién fue.', nonNegotiable:true },
+        { id:'dios_roto_p2', text:'Tres facciones reaccionan de forma distinta: Justicieros lo veneran, Temerosos lo temen, Exterminadores lo cazan.', nonNegotiable:true },
+        { id:'dios_roto_p3', text:'El poder divino regresa descontrolado; cada fragmento de memoria estabiliza la divinidad.', nonNegotiable:true },
+        { id:'dios_roto_p4', text:'Sorvael usurpó el lugar del dios; su poder depende de que el jugador no recupere su identidad.', nonNegotiable:true },
+        { id:'dios_roto_p5', text:'El final depende de qué versión del dios reconstruye el jugador.', nonNegotiable:true },
+      ],
+      mechanics: [
+        { id:'divineFragment', name:'Fragmento Divino', description:'Recuperar fragmentos de memoria divina aumenta la estabilidad y desbloquea recuerdos.', systems:['divineFragmentSystem'] },
+        { id:'divinityStability', name:'Estabilidad Divina', description:'Medidor de 0 a 100 que determina riesgo de explosiones de poder y finales disponibles.', systems:['divineFragmentSystem'] },
+        { id:'factionReactions', name:'Reacciones de Facción', description:'Justicieros, Temerosos y Exterminadores modifican precios, misiones y encuentros según la reputación.', systems:['factionInfluenceSystem'] },
+        { id:'divineBurst', name:'Explosión Divina', description:'En momentos de crisis el poder divino estalla, con consecuencias narrativas y mecánicas.', systems:['divineFragmentSystem'] },
+      ],
+      acts: [
+        {
+          order:1, name:'Carne', objective:'Sobrevivir en un cuerpo mortal mientras el mundo recuerda quién eras.',
+          keyZones: ['llanura_caida','ciudad_mortales'],
+          keyNpcs: ['Hermana Cael','Inquisidor Veyne','Sacerdote Aldric'],
+          twists: [{ id:'twist_dios_1', description:'No recuerdas quién eras, pero el mundo ya ha decidido qué significa tu regreso.', consequenceType:'identity' }],
+          milestones: [{ id:'m_dios_1', description:'Sobrevivir al primer encuentro con una facción' }],
+          mainQuest: { id:'dios_roto_act1', name:'Carne', description:'Aceptar ayuda, huir o enfrentar a quienes te reconocen.', rank:null },
+        },
+        {
+          order:2, name:'Versiones', objective:'Recuperar fragmentos de memoria del Archivo Divino y la Raíz de Memoria.',
+          keyZones: ['barrio_justicieros','archivo_divino','raiz_memoria'],
+          keyNpcs: ['Archivista Thalos','Custodio de la Raíz'],
+          twists: [{ id:'twist_dios_2', description:'Cada fragmento ofrece una versión diferente de tu identidad; no todas son compatibles.', consequenceType:'identity' }],
+          milestones: [{ id:'m_dios_2', description:'Recuperar al menos tres fragmentos divinos' }],
+          mainQuest: { id:'dios_roto_act2', name:'Versiones', description:'Recolectar fragmentos y decidir cuáles aceptar.', rank:null },
+        },
+        {
+          order:3, name:'El Archivo', objective:'Confrontar a Sorvael en su templo y en la Cumbre de los Dioses.',
+          keyZones: ['templo_sorvael','cumbre_dioses'],
+          keyNpcs: ['Eco de Sorvael','Oráculo de la Cumbre'],
+          twists: [{ id:'twist_dios_3', description:'Sorvael no quiere matarte; quiere que nunca llegues a ser quien eras.', consequenceType:'nemesis' }],
+          milestones: [{ id:'m_dios_3', description:'Llegar a la Cumbre de los Dioses' }],
+          mainQuest: { id:'dios_roto_act3', name:'El Archivo', description:'Desafiar la versión oficial de tu caída.', rank:null },
+        },
+        {
+          order:4, name:'Elegir Quién Ser', objective:'Decidir el destino de tu divinidad en el Trono Antiguo o el Abismo de la Caída.',
+          keyZones: ['trono_antiguo','abismo_caida'],
+          keyNpcs: ['Eco del Dios Caído','Voz del Abismo'],
+          twists: [{ id:'twist_dios_4', description:'El final no es recuperar el trono; es decidir si la deidad que fuiste merece volver.', consequenceType:'ending' }],
+          milestones: [{ id:'m_dios_4', description:'Dictar el veredicto sobre tu divinidad' }],
+          mainQuest: { id:'dios_roto_act4', name:'Elegir Quién Ser', description:'Aceptar, rechazar o redefinir tu divinidad.', rank:null },
+        },
+      ],
+      endings: [
+        { id:'dios_roto_redencion', name:'Redención Divina', description:'Recuperas tu divinidad pero eliges un camino compasivo; Aeturnis cambia para siempre.', condition:'Estabilidad alta y facción Justiciera dominante.', type:'good', worldMemoryTag:'dios_roto_redencion' },
+        { id:'dios_roto_tirania', name:'El Dios Tirano', description:'Recuperas el trono y sometes Aeturnis con el poder que una vez perdiste.', condition:'Estabilidad alta y facción Exterminadora sometida.', type:'bad', worldMemoryTag:'dios_roto_tirania' },
+        { id:'dios_roto_mortal', name:'Dios que elige ser Mortal', description:'Rechazas la divinidad y vives como mortal, dejando el trono vacío.', condition:'Estabilidad baja o decisión explícita de renunciar.', type:'bittersweet', worldMemoryTag:'dios_roto_mortal' },
+        { id:'dios_roto_sorvael', name:'Pacto con Sorvael', description:'Dejas que Sorvael mantenga el poder a cambio de paz; te conviertes en su sombra.', condition:'Alianza con Sorvael antes del acto final.', type:'secret', worldMemoryTag:'dios_roto_sorvael' },
+        { id:'dios_roto_abismo', name:'Despertar del Abismo', description:'Descubres que lo que te derribó sigue ahí y lo despiertas.', condition:'Llegar al Abismo de la Caída sin estabilidad suficiente.', type:'bad', worldMemoryTag:'dios_roto_abismo' },
+      ],
+      factions: ['justicieros_dios','temerosos_dios','exterminadores_dios','templos_aeturnis'],
+      worldMemoryHooks: ['divine_fragment','divine_burst','dios_roto_ending'],
     },
-    startZone: 'llanura_caida',
   },
 
   cicatriz: {
@@ -75,6 +169,7 @@ const STORIES_DATA = {
     tone:'Oscuro · Brutal · Supervivencia',
     icon:'🩸',
     available: true,
+    startZone: 'aldea_velcarn',
     chapters: ['La Primera Marca','Los Que Leen Carne','El Mercado de Cicatrices','Cazadores de Marcados','Lo Que Cuesta Vivir','El Coleccionista','Más Allá de la Última Marca'],
     modifiers: {
       xpMult: 1.2,
@@ -84,17 +179,65 @@ const STORIES_DATA = {
       startItems: [{ name:'Espejo Roto', icon:'🪞', desc:'Refleja tus cicatrices. Cada una cuenta una muerte.' }],
     },
     systemContext: `El mundo de Velcarn puede LEER las cicatrices del jugador — cada muerte deja una marca física visible que cualquiera puede interpretar. El jugador resucita tras cada muerte pero con una nueva cicatriz permanente. Cuantas más cicatrices, más lo temen y más lo cazan "coleccionistas de marcados". El jugador empieza con 0 cicatrices. Las cicatrices también dan poder acumulativo. El antagonista es El Coleccionista — un ser que lleva siglos cosechando marcados.`,
-    zones: {
-      aldea_inicio:     { name:'Aldea de Entrada',     x:50, y:65, color:'#886644', icon:'🏘️', connections:['mercado_cicatrices','camino_cazadores'], desc:'El primer lugar que leyó tus marcas. Ahora te miran diferente.' },
-      mercado_cicatrices:{ name:'Mercado de Marcados', x:32, y:48, color:'#cc8844', icon:'🏪', connections:['aldea_inicio','templo_lectores','guarida_marcados'], desc:'Aquí se compran y venden marcas. El negocio más oscuro del mundo.' },
-      camino_cazadores: { name:'Camino de los Cazadores',x:68, y:48, color:'#cc4422', icon:'🗡️', connections:['aldea_inicio','fortaleza_coleccionista'], desc:'Los que rastrean marcados. Llevan días siguiéndote.' },
-      templo_lectores:  { name:'Templo de los Lectores',x:20, y:28, color:'#5588cc', icon:'🏛️', connections:['mercado_cicatrices','archivo_muertes'], desc:'Solo ellos pueden leer el significado completo de tus marcas.' },
-      guarida_marcados: { name:'Guarida de Marcados',  x:45, y:32, color:'#884444', icon:'🕳️', connections:['mercado_cicatrices','pico_resistencia'], desc:'Los que llevan más marcas que tú. Tu única posible alianza.' },
-      archivo_muertes:  { name:'Archivo de Muertes',   x:12, y:15, color:'#440044', icon:'📚', connections:['templo_lectores'], desc:'Cada muerte en Velcarn queda registrada. Incluidas las tuyas.' },
-      pico_resistencia: { name:'Pico de Resistencia',  x:60, y:18, color:'#558855', icon:'⛰️', connections:['guarida_marcados','fortaleza_coleccionista'], desc:'Los que luchan para abolir el sistema de marcas. O usarlo para liberarse.' },
-      fortaleza_coleccionista:{ name:'Fortaleza del Coleccionista',x:82, y:28, color:'#ff4444', icon:'🏰', connections:['camino_cazadores','pico_resistencia'], desc:'El que lleva siglos cosechando marcados. Tu destino final.' },
+    cycle: {
+      duration: 'epic',
+      pillars: [
+        { id:'cicatriz_p1', text:'Cada muerte del jugador deja una cicatriz física legible por el mundo.', nonNegotiable:true },
+        { id:'cicatriz_p2', text:'Las cicatrices otorgan poder acumulativo pero atraen cazadores y miedo.', nonNegotiable:true },
+        { id:'cicatriz_p3', text:'El mundo de Velcarn teme y explota a los marcados.', nonNegotiable:true },
+        { id:'cicatriz_p4', text:'El Coleccionista es el antagonista central; cosecha cicatrices como trofeos.', nonNegotiable:true },
+        { id:'cicatriz_p5', text:'El final depende de si el jugador acepta, oculta o destruye su colección de marcas.', nonNegotiable:true },
+      ],
+      mechanics: [
+        { id:'scarAccumulation', name:'Acumulación de Cicatrices', description:'Cada muerte o evento grave añade una cicatriz permanente con memoria y poder.', systems:['scarSystem'] },
+        { id:'scarPower', name:'Poder de las Marcas', description:'Las cicatrices aumentan el poder del jugador pero también la amenaza de cazadores.', systems:['scarSystem'] },
+        { id:'scarReading', name:'Lectura de Cicatrices', description:'NPCs y zonas especializadas pueden leer el significado de las marcas.', systems:['narrativeController'] },
+        { id:'hunterThreat', name:'Amenaza de Cazadores', description:'A más cicatrices, más agresivos y numerosos son los cazadores de marcados.', systems:['scarSystem','encounterEngine'] },
+      ],
+      acts: [
+        {
+          order:1, name:'La Primera Marca', objective:'Sobrevivir a la primera muerte y entender que tus cicatrices son visibles.',
+          keyZones: ['aldea_velcarn'],
+          keyNpcs: ['Anciano Lector','Primer Cazador'],
+          twists: [{ id:'twist_cicatriz_1', description:'Tu primera muerte no fue un accidente; alguien te marcó a propósito.', consequenceType:'identity' }],
+          milestones: [{ id:'m_cicatriz_1', description:'Obtener la primera cicatriz' }],
+          mainQuest: { id:'cicatriz_act1', name:'La Primera Marca', description:'Descubrir quién te marcó y por qué.', rank:null },
+        },
+        {
+          order:2, name:'El Mercado de Cicatrices', objective:'Navegar el comercio de marcas y aprender a leer tus cicatrices.',
+          keyZones: ['mercado_cicatrices_velcarn','templo_lectores_velcarn','archivo_muertes_velcarn'],
+          keyNpcs: ['Comerciante de Marcas','Sacerdote Lector'],
+          twists: [{ id:'twist_cicatriz_2', description:'Tus cicatrices tienen valor monetario; algunos quieren comprarlas mientras tú aún las necesitas.', consequenceType:'economy' }],
+          milestones: [{ id:'m_cicatriz_2', description:'Leer el significado de al menos dos cicatrices' }],
+          mainQuest: { id:'cicatriz_act2', name:'El Mercado', description:'Decidir si vender, estudiar o proteger tus marcas.', rank:null },
+        },
+        {
+          order:3, name:'Cazadores y Marcados', objective:'Elegir bando entre cazadores, marcados o tu propio camino.',
+          keyZones: ['camino_cazadores_velcarn','guarida_marcados_velcarn','pico_resistencia_velcarn'],
+          keyNpcs: ['Líder de la Guarida','Capitán de Cazadores'],
+          twists: [{ id:'twist_cicatriz_3', description:'Puedes unirte a los cazadores, a los marcados o negarte a ambos; cada elección cambia quién te caza.', consequenceType:'faction' }],
+          milestones: [{ id:'m_cicatriz_3', description:'Tomar una decisión de facción' }],
+          mainQuest: { id:'cicatriz_act3', name:'Cazadores', description:'Alimentar o reducir la amenaza de cazadores.', rank:null },
+        },
+        {
+          order:4, name:'El Coleccionista', objective:'Confrontar al Coleccionista en su fortaleza.',
+          keyZones: ['fortaleza_coleccionista_velcarn'],
+          keyNpcs: ['El Coleccionista'],
+          twists: [{ id:'twist_cicatriz_4', description:'El Coleccionista no quiere matarte; quiere tu última cicatriz, la que aún no te has hecho.', consequenceType:'ending' }],
+          milestones: [{ id:'m_cicatriz_4', description:'Decidir el destino del sistema de marcas' }],
+          mainQuest: { id:'cicatriz_act4', name:'El Coleccionista', description:'Elegir si destruir, heredar o escapar del sistema.', rank:null },
+        },
+      ],
+      endings: [
+        { id:'cicatriz_libre', name:'Marcado Libre', description:'Destruyes el sistema de marcas y el Coleccionista. Velcarn ya no lee cicatrices, pero tú sigues marcado.', condition:'Amenaza de cazadores baja y alianza con los marcados.', type:'good', worldMemoryTag:'cicatriz_libre' },
+        { id:'cicatriz_coleccionista', name:'Nuevo Coleccionista', description:'Tomas el lugar del Coleccionista y comienzas tu propia colección.', condition:'Amenaza alta y decisión de heredar el poder.', type:'bad', worldMemoryTag:'cicatriz_coleccionista' },
+        { id:'cicatriz_oculta', name:'Vida Oculta', description:'Ocultas tus cicatrices y vives en el margen, siempre huyendo.', condition:'Decisión explícita de no confrontar el sistema.', type:'bittersweet', worldMemoryTag:'cicatriz_oculta' },
+        { id:'cicatriz_legado', name:'Legado de Marcas', description:'Pasas tus cicatrices a alguien más, rompiendo el ciclo para ti pero no para Velcarn.', condition:'Encontrar un heredero dispuesto antes del final.', type:'neutral', worldMemoryTag:'cicatriz_legado' },
+        { id:'cicatriz_cazador', name:'El Mejor Cazador', description:'Te unes a los cazadores y cazas a otros marcados para sobrevivir.', condition:'Amenaza alta y alianza con cazadores.', type:'secret', worldMemoryTag:'cicatriz_cazador' },
+      ],
+      factions: ['cazadores_cicatriz','marcados_velcarn','comerciantes_libres'],
+      worldMemoryHooks: ['scar_added','hunter_threat','cicatriz_ending'],
     },
-    startZone: 'aldea_inicio',
   },
 
   maldicion: {
@@ -104,6 +247,7 @@ const STORIES_DATA = {
     tone:'Oscuro · Urgencia · Traición desde el inicio',
     icon:'☠️',
     available: true,
+    startZone: 'palacio_aldenmoor',
     chapters: ['El Peso del Rey','Siete Días','Lo Que la Maldición Sabe','El Precio Real','Contra el Reloj','La Raíz del Mal','Romper la Cadena'],
     modifiers: {
       xpMult: 1.3,
@@ -113,20 +257,65 @@ const STORIES_DATA = {
       startItems: [{ name:'Marca de la Maldición', icon:'💀', desc:'Arde en tu pecho. Cuenta regresiva visible para quienes pueden ver el mal.' }],
     },
     systemContext: `El rey de Aldenmoor transfirió su maldición ancestral al jugador sin su consentimiento justo al convocarlo. El jugador tiene exactamente 21 días narrativos antes de ser consumido. La maldición da acceso a poderes oscuros pero corroe el cuerpo. El rey ahora está a salvo y quiere que el jugador "desaparezca" antes de que la verdad salga. El jugador empieza con un marcador de urgencia — cada capítulo consume días. La única forma de romperla es encontrar la fuente original de la maldición, enterrada hace 300 años.`,
-    zones: {
-      palacio_aldenmoor:{ name:'Palacio de Aldenmoor', x:50, y:55, color:'#d4af37', icon:'👑', connections:['ciudad_baja','biblioteca_maldita','caminos_reino'], desc:'Donde el rey te usó. La traición comenzó aquí.' },
-      ciudad_baja:      { name:'Ciudad Baja',          x:38, y:72, color:'#5dade2', icon:'🏙️', connections:['palacio_aldenmoor','mercado_negro'], desc:'La gente que no sabe que su rey te condenó por ellos.' },
-      biblioteca_maldita:{ name:'Biblioteca Maldita',  x:28, y:38, color:'#cc8844', icon:'📚', connections:['palacio_aldenmoor','raiz_maldicion'], desc:'300 años de registros de la maldición ancestral. Las respuestas están aquí.' },
-      caminos_reino:    { name:'Caminos del Reino',    x:72, y:45, color:'#886644', icon:'🛤️', connections:['palacio_aldenmoor','torre_vigia','pueblo_maldito'], desc:'El reino que el rey sacrificó para salvar. Su ignorancia es real.' },
-      raiz_maldicion:   { name:'Raíz de la Maldición',x:15, y:22, color:'#884444', icon:'🌑', connections:['biblioteca_maldita','abismo_origen'], desc:'Donde la maldición nació hace 300 años. Nadie ha llegado y vuelto.' },
-      mercado_negro:    { name:'Mercado Negro',        x:25, y:62, color:'#440044', icon:'🏪', connections:['ciudad_baja','aliados_sombra'], desc:'Los que comercian con alivio temporal para maldiciones. A precio.' },
-      torre_vigia:      { name:'Torre Vigía',          x:78, y:30, color:'#5588cc', icon:'🗼', connections:['caminos_reino','frontera_oscura'], desc:'Desde aquí se puede ver cuánto tiempo te queda. Si te atreves a mirar.' },
-      pueblo_maldito:   { name:'Pueblo Maldito',       x:82, y:65, color:'#cc4422', icon:'🏚️', connections:['caminos_reino'], desc:'Los que sufrieron la maldición antes. Sobrevivientes o advertencias.' },
-      aliados_sombra:   { name:'Alianza de Sombra',    x:42, y:42, color:'#9b72cf', icon:'🤝', connections:['mercado_negro','biblioteca_maldita'], desc:'Enemigos del rey que quieren tu supervivencia por sus propias razones.' },
-      abismo_origen:    { name:'Abismo del Origen',    x:8,  y:8,  color:'#220022', icon:'🕳️', connections:['raiz_maldicion'], desc:'El corazón de 300 años de maldición. La única salida real.' },
-      frontera_oscura:  { name:'Frontera Oscura',      x:92, y:15, color:'#664422', icon:'🌑', connections:['torre_vigia'], desc:'Donde la maldición intenta salir del reino. Si llegas tarde, es tarde.' },
+    cycle: {
+      duration: 'epic',
+      pillars: [
+        { id:'maldicion_p1', text:'El rey de Aldenmoor transfirió la maldición ancestral al jugador sin su consentimiento.', nonNegotiable:true },
+        { id:'maldicion_p2', text:'El jugador tiene 21 días narrativos antes de que la maldición lo consuma.', nonNegotiable:true },
+        { id:'maldicion_p3', text:'La maldición otorga poder oscuro pero corroe el cuerpo y la cordura.', nonNegotiable:true },
+        { id:'maldicion_p4', text:'El rey y sus facciones quieren silenciar al jugador; otros quieren usarlo.', nonNegotiable:true },
+        { id:'maldicion_p5', text:'El final depende de encontrar la fuente original, romper la cadena o sucumbir.', nonNegotiable:true },
+      ],
+      mechanics: [
+        { id:'curseCountdown', name:'Cuenta Regresiva', description:'21 días narrativos que avanzan con cada capítulo y decisión clave.', systems:['curseSystem'] },
+        { id:'darkBargain', name:'Pacto Oscuro', description:'La maldición ofrece poder a cambio de corrupción; cada uso acelera el deterioro.', systems:['curseSystem'] },
+        { id:'corruptionMeter', name:'Medidor de Corrupción', description:'Porcentaje visible de transformación que afecta interacciones y finales.', systems:['curseSystem'] },
+        { id:'royalPursuit', name:'Caza Real', description:'El rey envía agentes para silenciar al jugador; la persecución aumenta con la verdad descubierta.', systems:['encounterEngine','curseSystem'] },
+      ],
+      acts: [
+        {
+          order:1, name:'El Peso del Rey', objective:'Sobrevivir a la traición real y entender la cuenta regresiva.',
+          keyZones: ['palacio_aldenmoor','ciudad_baja'],
+          keyNpcs: ['Rey Aldric','Sirviente Traicionado'],
+          twists: [{ id:'twist_maldicion_1', description:'La maldición no es tuya; te la impusieron y el rey ya está a salvo.', consequenceType:'identity' }],
+          milestones: [{ id:'m_maldicion_1', description:'Escapar del Palacio de Aldenmoor' }],
+          mainQuest: { id:'maldicion_act1', name:'El Peso del Rey', description:'Sobrevivir y encontrar ayuda antes de que el rey te silencie.', rank:null },
+        },
+        {
+          order:2, name:'Siete Días', objective:'Buscar alivio temporal y aliados mientras el tiempo avanza.',
+          keyZones: ['mercado_negro','aliados_sombra','biblioteca_maldita'],
+          keyNpcs: ['Curandera del Mercado Negro','Líder de la Alianza de Sombra'],
+          twists: [{ id:'twist_maldicion_2', description:'Cada alivio temporal tiene un precio moral que la maldición recuerda.', consequenceType:'economy' }],
+          milestones: [{ id:'m_maldicion_2', description:'Obtener al menos una pista sobre la fuente original' }],
+          mainQuest: { id:'maldicion_act2', name:'Siete Días', description:'Decidir a quién confiar y qué precio pagar por tiempo.', rank:null },
+        },
+        {
+          order:3, name:'La Raíz del Mal', objective:'Recorrer Aldenmoor para llegar a la fuente original de la maldición.',
+          keyZones: ['caminos_reino','pueblo_maldito','torre_vigia','raiz_maldicion'],
+          keyNpcs: ['Anciano del Pueblo Maldito','Vigía de la Torre'],
+          twists: [{ id:'twist_maldicion_3', description:'La fuente original exige un sacrificio; no puedes romper la maldición sin pagar.', consequenceType:'choice' }],
+          milestones: [{ id:'m_maldicion_3', description:'Llegar a la Raíz de la Maldición' }],
+          mainQuest: { id:'maldicion_act3', name:'La Raíz del Mal', description:'Descubrir qué se necesita para romper la cadena.', rank:null },
+        },
+        {
+          order:4, name:'Romper la Cadena', objective:'Decidir el destino de la maldición en el Abismo del Origen.',
+          keyZones: ['abismo_origen','frontera_oscura'],
+          keyNpcs: ['Espíritu del Primer Rey','Voz del Abismo'],
+          twists: [{ id:'twist_maldicion_4', description:'Romper la maldición puede significar convertirse en ella o condenar a otro.', consequenceType:'ending' }],
+          milestones: [{ id:'m_maldicion_4', description:'Dictar el veredicto final sobre la maldición' }],
+          mainQuest: { id:'maldicion_act4', name:'Romper la Cadena', description:'Elegir si romper, sellar, transferir o sucumbir a la maldición.', rank:null },
+        },
+      ],
+      endings: [
+        { id:'maldicion_rompida', name:'Cadena Rota', description:'Encuentras la fuente, rompes la maldición y expones al rey ante Aldenmoor.', condition:'Llegar al Abismo del Origen con días restantes y sin corrupción extrema.', type:'good', worldMemoryTag:'maldicion_rompida' },
+        { id:'maldicion_sellada', name:'Sello Viviente', description:'No puedes destruir la maldición, así que la sellas dentro de ti para siempre.', condition:'Aceptar el sacrificio personal en la Raíz.', type:'bittersweet', worldMemoryTag:'maldicion_sellada' },
+        { id:'maldicion_rey', name:'El Pecado Regresa', description:'Transfieres la maldición de vuelta al rey. Ganas, pero te conviertes en lo que odiabas.', condition:'Confrontar al rey y usar el ritual original contra él.', type:'bad', worldMemoryTag:'maldicion_rey' },
+        { id:'maldicion_heredada', name:'Nuevo Portador', description:'Pasas la maldición a otro, rompiendo tu cadena pero condenando a alguien más.', condition:'Encontrar un sustituto dispuesto antes del final.', type:'neutral', worldMemoryTag:'maldicion_heredada' },
+        { id:'maldicion_consumido', name:'Consumido', description:'Sucumbes a la maldición. El rey gana, pero tu poder residual cambia el reino para siempre.', condition:'Llegar al final con 0 días o corrupción al máximo.', type:'bad', worldMemoryTag:'maldicion_consumido' },
+      ],
+      factions: ['corona_aldenmoor','aliados_sombra','comerciantes_libres'],
+      worldMemoryHooks: ['curse_advanced','curse_relief','maldicion_ending'],
     },
-    startZone: 'palacio_aldenmoor',
   },
 
   excavacion: {
@@ -607,22 +796,110 @@ SELECCIÓN REAL — LOS 5 CAMPOS:
         { name:'Carta de tu padre', icon:'📜', desc:'"No vuelvas hasta ser alguien. O no vuelvas." Sin firma.' },
       ],
     },
-    startZone: 'pueblo_miredan',
+    startZone: 'miredan',
     zones:{
-      pueblo_miredan:    { name:'Pueblo de Miredan',          x:50, y:78, color:'#886644', icon:'🏘️', connections:['gremio_miredan','bosque_colmillo','camino_capital'], desc:'Tu pueblo natal. Las casas huelen a tierra y trabajo. Nadie aquí ha llegado a rango C.' },
-      gremio_miredan:    { name:'Gremio de Miredan',          x:38, y:70, color:'#5dade2', icon:'🏛️', connections:['pueblo_miredan','tablón_misiones'], desc:'La sede local del Gremio de Aventureros. Receptionist Lira. Misiones de rango F y E.' },
-      tablón_misiones:   { name:'Tablón de Misiones',         x:44, y:62, color:'#d4af37', icon:'📌', connections:['gremio_miredan'], desc:'Donde se publican contratos. Cazar ratas, recoger hierbas, escoltar carros. Por ahora.' },
-      bosque_colmillo:   { name:'Bosque Colmillo',            x:28, y:58, color:'#27ae60', icon:'🌲', connections:['pueblo_miredan','cueva_orcos','ruinas_antiguas'], desc:'El bosque donde entrenan los aventureros F-E. Lobos, jabalíes, algún goblin.' },
-      cueva_orcos:       { name:'Cueva de los Orcos',         x:15, y:45, color:'#c0392b', icon:'⛏️', connections:['bosque_colmillo'], desc:'Territorio peligroso. Rango D recomendado mínimo. Pero nadie vigila quién entra.' },
-      ruinas_antiguas:   { name:'Ruinas de Veldrath',         x:22, y:35, color:'#aa8855', icon:'🏚️', connections:['bosque_colmillo','catacumbas'], desc:'Las ruinas de un castillo anterior al reino. Los aventureros D y C vienen aquí.' },
-      camino_capital:    { name:'Camino a Arethon',           x:65, y:70, color:'#7f8c8d', icon:'🛤️', connections:['pueblo_miredan','capital_arethon'], desc:'La ruta comercial hacia la capital. Bandidos ocasionales. Caravanas frecuentes.' },
-      capital_arethon:   { name:'Capital Arethon',            x:80, y:58, color:'#9b72cf', icon:'🏙️', connections:['camino_capital','gremio_central','coliseo','barrio_noble','catacumbas'], desc:'La capital del reino de Vaeldor. Aquí está la sede central del Gremio. Rangos A+.' },
-      gremio_central:    { name:'Gremio Central de Arethon',  x:72, y:48, color:'#5dade2', icon:'🏛️', connections:['capital_arethon'], desc:'La sede del Gremio de todo el continente. Solo los de rango B+ entran por la puerta principal.' },
-      coliseo:           { name:'Coliseo de Arethon',         x:88, y:48, color:'#ff4444', icon:'⚔️', connections:['capital_arethon'], desc:'Torneos, duelos de rangos, exhibiciones de los Diez del Continente.' },
-      barrio_noble:      { name:'Barrio Noble',               x:80, y:42, color:'#d4af37', icon:'👑', connections:['capital_arethon'], desc:'Donde viven los de rango A+. Mansiones con nombre en la placa.' },
-      catacumbas:        { name:'Catacumbas de los Caídos',   x:55, y:42, color:'#440044', icon:'💀', connections:['capital_arethon','ruinas_antiguas'], desc:'Red de mazmorras bajo la capital. Criaturas de rango S+. Los SSS van aquí a entrenar.' },
-      frontera_norte:    { name:'Frontera Norte — El Muro',   x:50, y:18, color:'#6666cc', icon:'🧱', connections:['capital_arethon','tierra_monstruos'], desc:'El muro que separa el reino de las Tierras de los Monstruos.' },
-      tierra_monstruos:  { name:'Tierras de los Monstruos',  x:50, y:5,  color:'#880000', icon:'🐉', connections:['frontera_norte'], desc:'Más allá del muro. Solo los SSS entran. Pocos vuelven.' },
+      miredan:              { name:'Pueblo de Miredan',          x:52, y:78, color:'#886644', icon:'🏘️', connections:['gremio_miredan','bosque_vaeldor'], desc:'Tu pueblo natal. Las casas huelen a tierra y trabajo. Nadie aquí ha llegado a rango C.' },
+      gremio_miredan:       { name:'Gremio de Miredan',          x:58, y:74, color:'#5dade2', icon:'🏛️', connections:['miredan','tablón_misiones','camino_arethon'], desc:'La sede local del Gremio de Aventureros. Receptionist Lira. Misiones de rango F y E.' },
+      tablón_misiones:      { name:'Tablón de Misiones',         x:56, y:78, color:'#d4af37', icon:'📌', connections:['gremio_miredan','miredan'], desc:'Donde se publican contratos. Cazar ratas, recoger hierbas, escoltar carros. Por ahora.' },
+      bosque_vaeldor:       { name:'Bosque de Vaeldor',          x:48, y:70, color:'#27ae60', icon:'🌲', connections:['miredan','colina_lobos'], desc:'El bosque donde entrenan los aventureros F-E. Lobos, jabalíes, algún goblin.' },
+      colina_lobos:         { name:'Colina de los Lobos',        x:44, y:64, color:'#7f8c8d', icon:'🐺', connections:['bosque_vaeldor','cueva_orcos'], desc:'Territorio de Vientogris y su manada.' },
+      cueva_orcos:          { name:'Cueva de los Orcos',         x:40, y:64, color:'#c0392b', icon:'⛏️', connections:['colina_lobos'], desc:'Territorio peligroso. Rango D recomendado mínimo. Pero nadie vigila quién entra.' },
+      camino_arethon:       { name:'Camino a Arethon',           x:54, y:74, color:'#7f8c8d', icon:'🛤️', connections:['gremio_miredan','ciudad_arethon'], desc:'La ruta comercial hacia la capital. Bandidos ocasionales. Caravanas frecuentes.' },
+      ciudad_arethon:       { name:'Ciudad de Arethon',          x:62, y:66, color:'#9b72cf', icon:'🏙️', connections:['camino_arethon','gremio_central_arethon','coliseo','barrio_noble','catacumbas','mercado_arethon'], desc:'La capital del reino de Vaeldor. Aquí está la sede central del Gremio. Rangos A+.' },
+      mercado_arethon:      { name:'Mercado de Arethon',         x:66, y:70, color:'#cc8844', icon:'🏪', connections:['ciudad_arethon'], desc:'Comercio de todo lo que un aventurero pueda necesitar.' },
+      gremio_central_arethon:{ name:'Gremio Central de Arethon', x:62, y:62, color:'#5dade2', icon:'🏛️', connections:['ciudad_arethon'], desc:'La sede del Gremio de todo el continente. Solo los de rango B+ entran por la puerta principal.' },
+      coliseo:              { name:'Coliseo de Arethon',         x:66, y:62, color:'#ff4444', icon:'⚔️', connections:['ciudad_arethon'], desc:'Torneos, duelos de rangos, exhibiciones de los Diez del Continente.' },
+      barrio_noble:         { name:'Barrio Noble',               x:70, y:58, color:'#d4af37', icon:'👑', connections:['ciudad_arethon'], desc:'Donde viven los de rango A+. Mansiones con nombre en la placa.' },
+      catacumbas:           { name:'Catacumbas de los Caídos',   x:66, y:54, color:'#440044', icon:'💀', connections:['ciudad_arethon','paso_montana'], desc:'Red de mazmorras bajo la capital. Criaturas de rango S+. Los SSS van aquí a entrenar.' },
+      frontera_norte:       { name:'Frontera Norte — El Muro',   x:58, y:58, color:'#c0392b', icon:'⚔️', connections:['gremio_central_arethon','paso_montana','muro_norte'], desc:'Donde Vaeldor se vuelve peligroso y las misiones de alto rango comienzan.' },
+      paso_montana:         { name:'Paso de Montaña',            x:54, y:52, color:'#95a5a6', icon:'⛰️', connections:['frontera_norte','ruinas_antiguas','catacumbas'], desc:'Camino elevado entre Vaeldor y las regiones del norte.' },
+      ruinas_antiguas:      { name:'Ruinas Antiguas',            x:50, y:46, color:'#aa8855', icon:'🏚️', connections:['paso_montana'], desc:'Restos de una civilización que el primer rey enterró. Los aventureros D y C vienen aquí.' },
+      muro_norte:           { name:'El Muro',                    x:58, y:50, color:'#6666cc', icon:'🧱', connections:['frontera_norte','tierras_monstruos'], desc:'El muro que separa el reino de las Tierras de los Monstruos.' },
+      tierras_monstruos:    { name:'Tierras de los Monstruos',   x:58, y:42, color:'#880000', icon:'🐉', connections:['muro_norte'], desc:'Más allá del muro. Solo los SSS entran. Pocos vuelven.' },
+    },
+    cycle: {
+      duration: 'epic',
+      pillars: [
+        { id:'p1', text:'La progresión del jugador está atada a rangos de gremio de F a SSS+.', nonNegotiable:true },
+        { id:'p2', text:'El protagonista comienza sin magia visible, sin apoyo noble y sin ventaja de nacimiento.', nonNegotiable:true },
+        { id:'p3', text:'Cada misión tiene rango, pago, reputación y consecuencias narrativas.', nonNegotiable:true },
+        { id:'p4', text:'El Gremio tiene política interna: rivales, aliados y estructuras que no favorecen a los de abajo.', nonNegotiable:true },
+        { id:'p5', text:'La verdadera prueba final está más allá del Muro, en las Tierras de los Monstruos.', nonNegotiable:true },
+      ],
+      mechanics: [
+        { id:'guildRank', name:'Rangos de Gremio', description:'Desbloquea zonas, misiones, equipo y respeto social al subir de F a SSS+.', systems:['questController','economyController'] },
+        { id:'missionBoard', name:'Tablón de Misiones', description:'Contratos clasificados por dificultad con recompensas y consecuencias variables.', systems:['questController','worldCalendar'] },
+        { id:'coliseum', name:'Coliseo y Ligas', description:'Duelos y torneos para ascender de rango, ganar fama y enfrentar rivales.', systems:['combatController'] },
+        { id:'hiddenTalent', name:'Talento bajo Presión', description:'En momentos críticos se activa una habilidad no clasificable por la magia de la corte.', systems:['directorEngine','narrativeController'] },
+      ],
+      acts: [
+        {
+          order:1, name:'Del campo al rango D', objective:'Sobrevivir las primeras misiones y demostrar que el hijo de un campesino puede ser aventurero.',
+          keyZones:['miredan','gremio_miredan','tablón_misiones','bosque_vaeldor','colina_lobos'],
+          keyNpcs:['padre_campesino','lira_recepcionista','cedric_maestro_gremio'],
+          twists:[
+            { id:'t1a', description:'Una misión de rango F se descontrola y el talento oculto del jugador se manifiesta por primera vez.', consequenceType:'narrative' },
+          ],
+          milestones:[
+            { id:'m1a', description:'Obtener el carnet de rango F.' },
+            { id:'m1b', description:'Completar la primera misión del tablón.' },
+          ],
+          mainQuest: { id:'q1', name:'Primera misión — Rango F', description:'Aceptar y completar una misión del tablón de Miredan sin morir ni ser expulsado del Gremio.', rank:'F' },
+        },
+        {
+          order:2, name:'El camino a rango B', objective:'Acumular méritos en zonas de rango D-C mientras rivales y nobles intentan detener el ascenso.',
+          keyZones:['cueva_orcos','ruinas_antiguas','camino_arethon'],
+          keyNpcs:['rival_gremio','noble_menospreciante','mercader_herrero'],
+          twists:[
+            { id:'t2a', description:'Un noble corrompe la evaluación de rango C para favorecer a un aventurero de familia conocida.', consequenceType:'reputation' },
+            { id:'t2b', description:'En las ruinas se encuentra evidencia de que el Gremio oculta amenazas más allá del muro.', consequenceType:'lore' },
+          ],
+          milestones:[
+            { id:'m2a', description:'Alcanzar rango D.' },
+            { id:'m2b', description:'Alcanzar rango C.' },
+            { id:'m2c', description:'Sobrevivir al sabotaje en la prueba de rango C.' },
+          ],
+          mainQuest: { id:'q2', name:'Examen de rango C', description:'Superar la evaluación de rango C a pesar del sabotaje y de las expectativas en contra.', rank:'C' },
+        },
+        {
+          order:3, name:'Élite del continente', objective:'Entrar en la élite de Arethon, competir contra los Diez del Continente y descubrir lo que oculta el sistema de rangos.',
+          keyZones:['ciudad_arethon','gremio_central_arethon','coliseo','barrio_noble','mercado_arethon'],
+          keyNpcs:['campeona_coliseo','informante_gremio','lord_arethon'],
+          twists:[
+            { id:'t3a', description:'El sistema de rangos fue creado para alimentar un sello que mantiene cerrado el paso más allá del Muro.', consequenceType:'lore' },
+            { id:'t3b', description:'Uno de los Diez del Continente ofrece alianza a cambio de que ignores el sello.', consequenceType:'faction' },
+          ],
+          milestones:[
+            { id:'m3a', description:'Alcanzar rango A.' },
+            { id:'m3b', description:'Alcanzar rango S.' },
+            { id:'m3c', description:'Desafiar a un miembro de los Diez del Continente.' },
+          ],
+          mainQuest: { id:'q3', name:'Los Diez del Continente', description:'Ganar un puesto entre los Diez del Continente o demostrar que el sistema está corrupto.', rank:'A' },
+        },
+        {
+          order:4, name:'Más allá del Último Umbral', objective:'Cruzar el Muro, enfrentar la amenaza real y decidir qué clase de leyenda será el jugador.',
+          keyZones:['catacumbas','frontera_norte','muro_norte','tierras_monstruos'],
+          keyNpcs:['guardian_muro','eco_otros_invocados','criatura_muro'],
+          twists:[
+            { id:'t4a', description:'La criatura del Muro no puede ser derrotada por fuerza bruta: solo reconociendo su ciclo de dolor.', consequenceType:'mechanic' },
+            { id:'t4b', description:'El Gremio Central envía una orden de retirada para proteger el sello, pidiendo al jugador que desobedezca.', consequenceType:'faction' },
+          ],
+          milestones:[
+            { id:'m4a', description:'Alcanzar rango SSS.' },
+            { id:'m4b', description:'Cruzar el Muro.' },
+            { id:'m4c', description:'Decidir el destino de la Tierra de los Monstruos.' },
+          ],
+          mainQuest: { id:'q4', name:'El Último Umbral', description:'Resolver la amenaza más allá del Muro y decidir el futuro del sistema de rangos.', rank:'SSS' },
+        },
+      ],
+      endings: [
+        { id:'end_hero', name:'Héroe del Reino', description:'Cierras el paso más allá del Muro y devuelves la estabilidad al reino, renunciando al poder absoluto.', condition:'Sellar la brecha y obedecer al Gremio.', type:'good', worldMemoryTag:'aventurero_hero_reino' },
+        { id:'end_king', name:'Rey Sin Corona', description:'Usas la fuerza del Muro para reformar el Gremio desde arriba, imponiendo tu propia paz.', condition:'Aprovechar la energía del Muro para tomar el control.', type:'bittersweet', worldMemoryTag:'aventurero_rey_sin_corona' },
+        { id:'end_beyond', name:'Desaparecido al Otro Lado', description:'Cruzas el Muro y no vuelves. El reino habla de ti como una leyenda que se fue antes de convertirse en tirano.', condition:'Elegir explorar más allá en lugar de sellar.', type:'secret', worldMemoryTag:'aventurero_mas_alla' },
+        { id:'end_village', name:'Aventurero de Pueblo', description:'Rechazas la élite y vuelves a Miredan para entrenar a la siguiente generación.', condition:'Abandonar el ascenso antes del rango S.', type:'neutral', worldMemoryTag:'aventurero_maestro_pueblo' },
+      ],
+      factions: ['gremio_aventureros','corona_aldenmoor'],
+      worldMemoryHooks: ['aventurero_hero_reino','aventurero_rey_sin_corona','aventurero_mas_alla','aventurero_maestro_pueblo'],
     },
     systemContext: 'El mundo de Vaeldor funciona con un Sistema de Gremio de Aventureros que regula quién puede cazar monstruos, tomar misiones y recibir protección del estado. Los rangos van de F (novato) a SSS+ (leyenda, uno o dos en el mundo). Cada rango desbloquea zonas, misiones, equipamiento y reputación. El jugador renació como hijo de un campesino pobre del pueblo de Miredan — sin magia innata detectable, sin familia noble, sin ventaja de nacimiento. En el mundo de Vaeldor, sin magia visible se te considera \"sin gracia divina\" y nadie apuesta por ti. Lo que nadie sabe: el jugador tiene una habilidad única que se activa bajo presión extrema, habilidad que los magos de la corte no saben clasificar. El sistema de misiones existe: cada misión tiene rango (F a S), paga en oro, puede darte reputación o crear enemigos, y puede torcer la historia en direcciones inesperadas. El Gremio tiene política interna — aventureros veteranos que protegen sus rangos, una receptionist (Lira) que cree en el jugador desde el principio, y el Maestro de Gremio Cedric que no mueve un dedo sin razón.',
   },
@@ -696,7 +973,90 @@ SELECCIÓN REAL — LOS 5 CAMPOS:
     },
     systemContext: `Kisaki es un japonés de 23 años. Su MMORPG favorito de realidad virtual cerró servidores. En el último día, al cerrarse, no salió — quedó atrapado dentro. Pero en vez de encarnar su personaje nivel 100 (el mejor del servidor), apareció como un personaje nuevo, nivel 1, con su propio aspecto. Está varios años después de los eventos del juego. Su personaje nivel 100 (llamado "El Señor Kisaki" por los habitantes) gobierna este mundo como un tirano egoísta y avaro — usando exactamente las mecánicas del juego que él diseñó para ser eficiente, pero sin empatía. Los NPCs del juego se volvieron personas reales con vidas reales. Kisaki (el jugador) debe sobrevivir en un mundo que su alter ego arruinó, con mecánicas que conoce pero un cuerpo que empieza desde cero. El encuentro final con "El Señor Kisaki" es enfrentarse al peor de sus instintos de jugador hecho persona.`,
   },
+  recipiente: {
+    id:'recipiente', title:'El Recipiente', subtitle:'El Vaso que Contiene la Voluntad del Héroe',
+    category:'especial',
+    tagline:'Despiertas en el mundo que ya terminó. No eres un héroe ni un villano: eres el recipiente que el Héroe Tirano creó para contener su conciencia.',
+    tone:'Existencial · Cósmico · Claustrofóbico · Libertad bajo presión',
+    icon:'🫗',
+    available: true,
+    startZone: 'grieta_tiempo',
+    chapters: ['Despertar en la Grieta','Peregrinaje por las Ruinas del Recuerdo','La Forja del Recipiente','El Último Umbral'],
+    modifiers: {
+      xpMult: 1.2,
+      startGold: 50,
+      statMult: 1.0,
+      startSkills: [],
+      startItems: [
+        { name:'Marca del Recipiente', icon:'🫗', desc:'Un sello invisible que reacciona ante la memoria del mundo.' },
+        { name:'Diario del Héroe Tirano', icon:'📓', desc:'Notas del régimen. Algunas páginas están en blanco, esperando ser llenadas por ti.' },
+      ],
+    },
+    systemContext: `El mundo ha pasado por la Era de la Ruptura. Un Héroe Tirano gobierna ahora con la Ley del Héroe: un régimen donde los invocados fuertes dominan y los débiles obedecen. Tú despiertas en la Grieta Temporal, no como un invocado más, sino como un Recipiente: un cuerpo diseñado por el Héroe Tirano para contener su conciencia cuando su forma actual falle. Pero algo salió mal. La transferencia no está completa. Aún tienes voluntad propia, aunque no sabes durante cuánto tiempo. Puedes leer el WorldMemory: decisiones, muertes, ascensos y caídas de historias anteriores se manifiestan como ecos a lo largo del camino. Tu misión no es salvar el mundo, sino decidir qué hacer con el ciclo que él mismo inició.`,
+    cycle: {
+      duration: 'epic',
+      pillars: [
+        { id:'recipiente_p1', text:'El jugador es un Recipiente diseñado por el Héroe Tirano para contener su conciencia.', nonNegotiable:true },
+        { id:'recipiente_p2', text:'El mundo lee el WorldMemory; eventos globales determinan zonas, NPCs y finales disponibles.', nonNegotiable:true },
+        { id:'recipiente_p3', text:'El antagonista no es externo; es la versión del Héroe que el jugador podría llegar a ser.', nonNegotiable:true },
+        { id:'recipiente_p4', text:'Los finales son irreversibles y dejan marcas globales que afectan futuras historias.', nonNegotiable:true },
+        { id:'recipiente_p5', text:'El Umbral no es solo un lugar; es el ciclo de invocaciones que el jugador debe romper, completar o transformar.', nonNegotiable:true },
+      ],
+      mechanics: [
+        { id:'umbralCharge', name:'Carga del Umbral', description:'Acumula resonancia a partir de eventos de WorldMemory. Determina qué finales están disponibles.', systems:['recipienteChargeSystem'] },
+        { id:'memoryEcho', name:'Eco de Memoria', description:'Permite leer eventos pasados como encuentros narrativos en zonas clave.', systems:['narrativeController','worldMemoryController'] },
+        { id:'convergence', name:'Convergencia de Almas', description:'Fusión con ecos de personajes anteriores para obtener poder a costa de humanidad.', systems:['recipienteChargeSystem'] },
+        { id:'finalOracle', name:'Oráculo Final', description:'El decisor de finales. Se activa en La Puerta del Umbral y consume la carga acumulada.', systems:['recipienteChargeSystem'] },
+      ],
+      acts: [
+        {
+          order: 1, name:'Despertar en la Grieta', objective:'Sobrevivir al despertar y escapar de la Grieta Temporal sin ser reclamado.',
+          keyZones: ['grieta_tiempo'],
+          keyNpcs: ['Eco del Superviviente','Mensajero de la Resistencia'],
+          twists: [{ id:'twist_1', description:'No eres un invocado común; tus recuerdos son parciales y diseñados. El Héroe Tirano te reclama como suyo.', consequenceType:'identity' }],
+          milestones: [{ id:'m1', description:'Escapar de la Grieta Temporal' }],
+          mainQuest: { id:'recipiente_act1', name:'Despertar', description:'Escapar de la Grieta y encontrar ayuda.', rank:null },
+        },
+        {
+          order: 2, name:'Peregrinaje por las Ruinas del Recuerdo', objective:'Recorrer las ruinas del mundo, leer los ecos y decidir qué memorias conservar.',
+          keyZones: ['eco_convergencia','monumento_ancestro','mireth_espejo','vaelmoor_ritual','dravenn_mural'],
+          keyNpcs: ['Eco del Primero','La Escriba del Umbral','Sacerdote del Umbral'],
+          twists: [{ id:'twist_2', description:'Cada eco de WorldMemory que absorbes te carga de poder, pero también te hace más similar al Héroe Tirano.', consequenceType:'power' }],
+          milestones: [{ id:'m2', description:'Leer al menos tres ecos de WorldMemory' }],
+          mainQuest: { id:'recipiente_act2', name:'Peregrinaje', description:'Visitar tres ecos y tomar una decisión sobre cada uno.', rank:null },
+        },
+        {
+          order: 3, name:'La Forja del Recipiente', objective:'Decidir qué cargas aceptas en la Forja y cuáles destruyes.',
+          keyZones: ['umbral_forja'],
+          keyNpcs: ['Herrero de Almas','Eco del Héroe Tirano'],
+          twists: [{ id:'twist_3', description:'El Héroe Tirano ofrece transferirse completamente a ti. Rechazarlo desata su ira y abre el camino al final secreto.', consequenceType:'choice' }],
+          milestones: [{ id:'m3', description:'Tomar la decisión de la Forja' }],
+          mainQuest: { id:'recipiente_act3', name:'La Forja', description:'Aceptar, rechazar o destruir la oferta del Héroe Tirano.', rank:null },
+        },
+        {
+          order: 4, name:'El Último Umbral', objective:'Cruzar la Puerta del Umbral y dictar el veredicto final.',
+          keyZones: ['puerta_umbral','mas_alla'],
+          keyNpcs: ['El Umbral Personificado','Eco del Tejedor'],
+          twists: [{ id:'twist_4', description:'El final no es derrotar a un jefe; es decidir el destino del ciclo de invocaciones.', consequenceType:'ending' }],
+          milestones: [{ id:'m4', description:'Cruzar el Umbral' }],
+          mainQuest: { id:'recipiente_act4', name:'El Último Umbral', description:'Elegir el destino del ciclo.', rank:null },
+        },
+      ],
+      endings: [
+        { id:'recipiente_salvador', name:'El Recipiente que Salva', description:'Rechazas al Héroe Tirano y usas la carga del Umbral para estabilizar el mundo. Renuncias a tu poder y desapareces de los registros.', condition:'Carga del Umbral baja (≤30) y decisión de forja no aceptar.', type:'good', worldMemoryTag:'recipiente_salvador' },
+        { id:'recipiente_ruptura', name:'La Ruptura Continúa', description:'Aceptas al Héroe Tirano. El ciclo se reinicia con su conciencia en tu cuerpo, más fuerte que nunca.', condition:'Carga del Umbral alta (≥70) y decisión de forja aceptar.', type:'bad', worldMemoryTag:'recipiente_ruptura' },
+        { id:'recipiente_renegado', name:'El Renegado', description:'No aceptas ni salvas: destruyes la Forja y matas al Eco del Héroe. El mundo queda libre, pero desprotegido.', condition:'Se rechazó o destruyó la oferta del Héroe Tirano.', type:'secret', worldMemoryTag:'recipiente_renegado' },
+        { id:'recipiente_armonia', name:'Armonía Rota', description:'Fusionas tu voluntad con el Eco del Héroe y creas un tercer camino: una tiranía compasiva e inestable.', condition:'Carga del Umbral media y decisión de forja aceptar.', type:'bittersweet', worldMemoryTag:'recipiente_armonia' },
+        { id:'recipiente_testigo', name:'Testigo Silencioso', description:'Cruzas el Umbral sin decidir. El ciclo sigue, pero ahora hay alguien que lo recuerda todo.', condition:'Llegar al final sin cumplir condiciones específicas.', type:'neutral', worldMemoryTag:'recipiente_testigo' },
+      ],
+      factions: ['resistencia_umbral','ley_heroe','supervivientes','secta_umbral','umbral'],
+      worldMemoryHooks: ['zone_destroyed','npc_dead','faction_fallen','god_slain','hero_fell','story_completed'],
+    },
+  },
 };
+
+// Asegurar que toda historia tenga un objeto `cycle` con la estructura base.
+Object.values(STORIES_DATA).forEach(applyTemplateDefaults);
 
 const STORY_CATEGORIES = {
   estandar:  { label:'⚔ Historias Estándar', color:'var(--lavender2)' },
@@ -705,5 +1065,10 @@ const STORY_CATEGORIES = {
   especial:  { label:'★ Historias Especiales', color:'#5dade2' },
 };
 
+/**
+ * Datos completos de todas las historias del juego con sus ciclos, capítulos, eventos y finales.
+ * @type {Object<string, { id: string, title: string, icon: string, startZone: string, category: string, cycle: { duration: string, pillars: string[], mechanics: { id: string, name: string, desc: string }[], acts: Object[], endings: Object }, chapters: Object[], events: Object[] }>}
+ */
+/** @type {{ estandar: {label:string, color:string}, traicion: {label:string, color:string}, villano: {label:string, color:string}, especial: {label:string, color:string} }} */
 export { STORIES_DATA, STORY_CATEGORIES };
 

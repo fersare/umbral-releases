@@ -120,15 +120,16 @@ El combate es funcional pero requiere refactorización profunda antes de añadir
 
 | Fase | Estado | Observación |
 |---|---|---|
-| **Fase 1 — Fundamentos** | No implementada | No hay controladores especializados, validación de esquema, skill checks ni nuevas estructuras de estado. |
-| **Fase 2 — Combate reinventado** | No implementada | Combate básico funcional, pero sin posturas, combos, jefes por fases, aliados tácticos ni Drama. |
-| **Fase 3 — Narrativa interactiva** | No implementada | No hay momentos de tensión, memoria por capas, chain-of-thought, citas ni ventana de diálogo íntimo. |
-| **Fase 4 — Mundo vivo** | No implementada | No hay facciones dinámicas, eventos por zona, calendario real ni consecuencias temporales. |
-| **Fase 5 — Inventario, forja, campamento, party** | Parcial/no estructurado | Inventario plano, party mínima, sin campamento ni forja. |
-| **Fase 6 — Eventos de escala y WorldMemory** | No implementada | No existe `WorldMemory` ni eventos de escala. |
-| **Fase 7 — UI/UX rediseñada** | No implementada | UI estática, sin efectos ambientales, modo cinematográfico ni HUD dinámico. |
-| **Fase 8 — Rediseño de historias** | Contenido narrativo existe | Mucho lore y contexto por historia en `stories.js`, pero no hay mecánicas propias estructuradas ni pilares inamovibles validados. |
-| **Fase 9 — Pulido** | No aplica aún | Requiere que las fases anteriores estén terminadas. |
+| **Fase 1 — Fundamentos** | ✅ Cerrada | Estado global v7, migraciones, controladores especializados (`NarrativeController`, `CombatController`, `PartyController`, `World*`), validación de esquemas JSON para IA, skill checks. |
+| **Fase 2 — Combate reinventado** | ✅ Cerrada | Posturas, Ventana de Enfoque, combos, drama, Momento Heroico, fases de jefe, partes destructibles, entorno interactivo, aliados tácticos, preparación pre-combate y ranking S/A/B/C. |
+| **Fase 3 — Narrativa interactiva** | ✅ Cerrada | Momentos de Tensión, memoria por capas, chain-of-thought (`reasoning`), predicción (`/prediccion`), motor de consecuencias, misiones de IA directora, romance estructurado y diálogo íntimo. |
+| **Fase 4 — Mundo vivo** | ✅ Cerrada | Facciones con reputación y poder territorial, estados de zona con efectos mecánicos, eventos de zona con resolución, encuentros emergentes, calendario con estaciones, deadlines y eventos programados. |
+ | **Fase 5 — Inventario, forja, campamento, party** | ✅ Cerrada | Inventario categorizado (`inventoryManager.js`), tablas de botín/cofres (`lootTables.js`, `lootEngine.js`), sets de equipo (`equipmentSetManager.js`), reclutamiento por etapas (`partyController.js`), sinergia de party (`partySynergy.js`) y descanso en campamento completados. |
+| **Fase 6 — Eventos de escala y Shared World State** | ✅ Cerrada y robustecida | `WorldMemory` persistente por historia (no compartido entre historias salvo eventos marcados `global`). Validación de esquema simple sin dependencias externas en `WorldMemoryController` y `WorldEventsController`. Registro `GLOBAL_WORLD_EVENTS` con eventos cross-historia (`eco_awakened`, `god_redeemed`, `curse_sealed`, `scar_war`, `tyrant_rejected`, `umbral_broken`), condiciones de activación y efectos mecánicos. `triggerGlobalEvent()` previene duplicados y aplica efectos sobre facciones/zonas. Helpers `getGlobalMemory()`, `summarizeGlobalMemory()` y `getCrossStoryImpact()` listos para prompts. Tests extendidos en `tests/worldMemory.test.js`.
+| **Fase 7 — UI/UX rediseñada** | ✅ Cerrada | Design tokens, utilidades, HUD dinámico con toasts/timers, avatares SVG, efectos ambientales, transiciones de escena, diario visual con timeline, mapa con tooltips y modo cinematográfico con mejoras de accesibilidad implementados. |
+| **Fase 8 — Rediseño de historias** | 🔄 En progreso | **8A, 8B, 8C, 8D-ECO, 8E-Dios Roto, 8F-Cicatriz y 8G-La Maldición Heredada completadas:** plantilla de ciclo narrativo (`storyTemplate.js`), Aventurero Desde Cero, El Recipiente, ECO, Dios Roto, Cicatriz y La Maldición Heredada con sistemas propios. Quedan 18 historias por rediseñar (especiales/crossovers). |
+| **Fase 9 — Pulido** | 🔄 En progreso | Balance centralizado (`balance.js`), tablas de botín ampliadas, prompts refinados con referencia a SAO. |
+| **Deuda técnica** | 🔄 En progreso | Versionado alineado a 2.0.0, esquema de guardado validado (`saveSchema.js`), `catch {}` vacíos eliminados. |
 
 ---
 

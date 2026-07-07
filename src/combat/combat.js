@@ -11,18 +11,170 @@ import {
   logCombat, updateEnemyBar, updateEnemyStatusUI, showEnemyIntent,
   updateCombatItemButtons, updateCombatSkillButtons, showCombatToggleBar, hideCombatToggleBar,
   showAttackWarning, spawnDamageNumber, hitEnemyAvatar, shakePanel, stunEnemyAvatar,
-  clearAttackWarning, updateTransformUI
+  clearAttackWarning, updateTransformUI, renderStanceBar, updateStanceUI, updateCombatStateUI,
+  renderBossPhaseBar, renderEnemyParts, renderCombatEnvironment,
+  showCombatRankOverlay, openCombatPrepOverlay, closeCombatPrepOverlay, renderAllyOrderRow
 } from '../ui/combatUI.js';
+import { updateEnemyCdDisplay, stopEnemyCdDisplay, startEnemyCdDisplay } from '../ui/combatUI.js';
 import { applyEquipEffects, getEquipBonuses, getEquipEffects } from '../systems/equipment.js';
 import { addToBestiary } from '../systems/progression.js';
+import { rollCombatLoot } from '../data/lootTables.js';
+import { applyLoot, formatLootSummary } from '../systems/lootEngine.js';
 import { getActiveAllies } from '../controllers/partyController.js';
+import { resetCombatState, getCombatState, patchCombatState } from '../systems/combatState.js';
+import {
+  getPlayerDamageMult,
+  getPlayerDamageTakenMult,
+  getPlayerAttackSpeedMult,
+  getPlayerMpCostMult,
+  getPlayerSkillPowerMult,
+  getCurrentStance,
+  openFocusWindow,
+  setFocusAction,
+  isFocusWindowActive,
+  resolveFocusAction,
+  addCombo,
+  resetCombo,
+  getComboDamageBonus,
+  tickComboDecay,
+  recordAction,
+  addDrama,
+  gainDramaFromEvent,
+  activateHeroicMoment,
+  tickHeroicMoment,
+  isHeroicActive,
+  getHeroicDamageMult,
+  getHeroicAttackSpeedMult,
+  getHeroicDamageTakenMult,
+  isHeroicReady,
+  clearSequenceProcs,
+  isBossEnemy,
+  initBossPhases,
+  initEnemyParts,
+  initCombatEnvironment,
+  checkPhaseTransition,
+  getCurrentPhase,
+  getEnemyParts,
+  damageEnemyPart,
+  getCombatEnvironment,
+  useEnvironmentObject,
+  targetEnemyPart,
+  setAllyOrder,
+  getAllyOrder,
+  getAllyOrderConfig,
+  startRankTracking,
+  recordDamageDealt,
+  recordDamageReceived,
+  recordHitTaken,
+  recordParry,
+  recordDodge,
+  recordEnvironmentUsed,
+  recordHeroicMomentUsed,
+  recordTurn,
+  updateAlliesAliveEnd,
+  computeCombatRank,
+  getRankMultiplier,
+} from '../controllers/combatController.js';
 import { renderMiniMap } from '../systems/world.js';
 import { reportKill } from '../controllers/questController.js';
+import { computeCombatRewards, applyRankMultiplier } from '../systems/balance.js';
+import { getPartySynergy } from '../systems/partySynergy.js';
+import { clearTransformCooldown } from '../systems/transformations.js';
 import {
   streamCombatTransition, gainXP, addSystem, setQuickActions, updateUI,
-  learnWorldSkill, clearTransformCooldown, clearItemOutCooldown
+  learnWorldSkill, clearItemOutCooldown
 } from '../app.js';
 
+function applySequenceEffect(proc, baseDmg = 0, mpCost = 0) {
+  if (!proc) return;
+  logCombat(proc.message, 'log-crit');
+  if (proc.effect === 'bonusDamage' && G.enemy && baseDmg > 0) {
+    const bonus = Math.floor(baseDmg * proc.value);
+    G.enemy.hp = Math.max(0, G.enemy.hp - bonus);
+    spawnDamageNumber(`⚡${bonus}`, 'crit');
+    hitEnemyAvatar();
+  } else if (proc.effect === 'stun' && G.enemy) {
+    G.enemy.slowTurns = (G.enemy.slowTurns || 0) + proc.value;
+    logCombat(`${G.enemy.name} aturdido por combo!`, 'log-info');
+    stunEnemyAvatar();
+  } else if (proc.effect === 'lifesteal' && baseDmg > 0) {
+    const ls = Math.floor(baseDmg * proc.value);
+    G.hp = Math.min(G.maxHp, G.hp + ls);
+    logCombat(`🌑 Combo: robas ${ls} HP`, 'log-heal');
+    spawnDamageNumber(`+${ls}`, 'heal');
+  } else if (proc.effect === 'mpRefund' && mpCost > 0) {
+    const refund = Math.floor(mpCost * proc.value);
+    G.mp = Math.min(G.maxMp || (G.mp + refund), G.mp + refund);
+    logCombat(`⚡ Combo: recuperas ${refund} MP`, 'log-info');
+  }
+}
+
+function checkPhaseTransitionAndNotify() {
+  const phase = checkPhaseTransition();
+  if (phase) {
+    logCombat(`🔥 ¡${G.enemy.name} entra en FASE ${phase.phase}!`, 'log-crit');
+    Music.sfx('crit');
+    renderBossPhaseBar();
+  }
+}
+
+function computeVictoryRewards() {
+  const { xp, gold, difficultyMult } = computeCombatRewards({
+    enemyMaxHp: G.enemy.maxHp,
+    playerMaxHp: G.maxHp,
+    isBoss: G.enemy.maxHp >= G.maxHp * 1.5,
+    luckBonus: (G.luck || 0) / 100,
+  });
+  return { baseXP: xp, baseGold: gold, _diffMult: difficultyMult };
+}
+
+function finishCombatVictory(narrativeMsg) {
+  if (!G.enemy) return;
+  flash('gold');
+  Music.setState('victory');
+  Music.sfx('crit');
+  addToBestiary(G.enemy);
+  reportKill(G.enemy.name);
+  gainDramaFromEvent({ type: 'kill' });
+  updateAlliesAliveEnd();
+
+  const { baseXP, baseGold } = computeVictoryRewards();
+  const { rank, score } = computeCombatRank();
+  const rankMult = getRankMultiplier(rank);
+  const synergy = getPartySynergy();
+  const mult = rankMult * synergy.xpMult;
+  const goldMult = rankMult * synergy.goldMult;
+  const finalXP = Math.floor(baseXP * mult);
+  const finalGold = Math.floor(baseGold * goldMult);
+
+  gainXP(finalXP);
+  G.gold = (G.gold || 0) + finalGold;
+  checkBossSkillDrop();
+
+  // Fase 5B: botín de combate por zona/enemigo
+  const isBoss = G.enemy?.isBoss || (G.enemy?.maxHp >= 200);
+  const loot = rollCombatLoot(G.currentZone, G.enemy?.name, isBoss);
+  const lootSummary = applyLoot(loot);
+  G._lastCombatLoot = lootSummary;
+
+  showCombatRankOverlay(rank, score, baseXP, finalXP, baseGold, finalGold, lootSummary);
+
+  setTimeout(async () => {
+    endCombat();
+    setLoading(true);
+    try {
+      const raw = await callClaude(narrativeMsg, buildSystemPrompt());
+      processResponse(raw);
+    } catch(e) { console.error('[combat] error en transición narrativa post-victoria:', e); }
+    setLoading(false);
+  }, 1200);
+}
+
+/**
+ * Calcula el presupuesto de estadísticas para un enemigo según el nivel del jugador.
+ * @param {boolean} isBoss - Si el enemigo es un jefe (turnos más largos)
+ * @returns {{ hpMin: number, hpMax: number, atkMin: number, atkMax: number }}
+ */
 export function getEnemyStatBudget(isBoss) {
   const lv = G.level;
   // HP base del jugador como referencia
@@ -40,6 +192,11 @@ export function getEnemyStatBudget(isBoss) {
   return { hpMin, hpMax, atkMin, atkMax };
 }
 
+/**
+ * Normaliza las estadísticas de un enemigo dentro del presupuesto calculado.
+ * @param {{ enemyHp?: number, enemyMaxHp?: number }} enemyData - Datos del enemigo
+ * @returns {{ hp: number, maxHp: number, atk: number }}
+ */
 export function clampEnemyStats(enemyData) {
   const isBoss = (enemyData.enemyMaxHp || enemyData.enemyHp || 0) >= 200;
   const budget = getEnemyStatBudget(isBoss);
@@ -57,10 +214,17 @@ export function clampEnemyStats(enemyData) {
   return { hp, maxHp, atk };
 }
 
+/**
+ * Inicia un combate: configura el estado del enemigo, la UI y el sistema de jefe.
+ * @param {{ enemyName: string, enemyTitle?: string, enemyAvatar?: string, enemyHp?: number, enemyMaxHp?: number, pattern?: string }} enemyData
+ */
 export function startCombat(enemyData) {
   G.inCombat = true;
   G.combatStarted = false;
   G.defending = false;
+  G.allyGuard = false;
+  resetCombatState();
+  startRankTracking();
   const { hp, maxHp, atk } = clampEnemyStats(enemyData);
   G.enemy = {
     name: enemyData.enemyName,
@@ -69,11 +233,25 @@ export function startCombat(enemyData) {
     hp,
     maxHp,
     atk,
+    baseAtk: atk,
     pattern: enemyData.pattern || 'default',
     nextAttack: null,
     turnCount: 0,
     buffed: false,
+    exposed: 0,
   };
+
+  // Inicializar sistema de jefe (Fase 2C)
+  if (isBossEnemy(enemyData)) {
+    initBossPhases(enemyData);
+    initEnemyParts(enemyData);
+    initCombatEnvironment(enemyData);
+  } else {
+    // Asegurar arrays vacíos en combates normales
+    initBossPhases({ phaseThresholds: [] });
+    initEnemyParts({ parts: [] });
+    initCombatEnvironment({ environment: [] });
+  }
 
   document.getElementById('combat-panel').classList.add('active');
   showCombatToggleBar();
@@ -100,6 +278,8 @@ export function startCombat(enemyData) {
 
   updateEnemyBar();
   updateEnemyStatusUI();
+  renderStanceBar();
+  updateStanceUI();
 
   const magicLabels = { guerrero:'💥 Golpe Brutal', mago:'🔮 Hechizo', cazador:'🏹 Flecha', sanador:'✨ Pulso Sagrado' };
   const magicBtn = document.getElementById('magic-btn');
@@ -119,20 +299,10 @@ export function startCombat(enemyData) {
   logCombat(threatLabel, 'log-info');
 
   // Show active allies in combat panel
-  const allyRow = document.getElementById('ally-row');
+  renderAllyOrderRow();
   const allies = getActiveAllies();
-  if (allies.length > 0 && allyRow) {
-    allyRow.style.display = 'flex';
-    allyRow.innerHTML = '<span style="font-family:\'JetBrains Mono\',monospace;font-size:0.58rem;color:var(--text3);letter-spacing:0.06em;align-self:center">EQUIPO:</span> ' +
-      allies.map(a => {
-        const isHealer = a.role && /cura|priest|sacerd|sana/i.test(a.role);
-        const isMage   = a.role && /mago|hech|bruj|arcan/i.test(a.role);
-        const cls = isHealer ? 'healer' : isMage ? 'mage' : '';
-        return `<div class="ally-badge ${cls}"><span class="ally-avatar">${a.avatar||'👤'}</span>${a.name}</div>`;
-      }).join('');
+  if (allies.length > 0) {
     logCombat(`👥 Equipo activo: ${allies.map(a=>a.name).join(', ')}`, 'log-info');
-  } else if (allyRow) {
-    allyRow.style.display = 'none';
   }
 
   const isBossZone = G.currentZone === 'trono_umbral' || (G.enemy.maxHp && G.enemy.maxHp >= 300);
@@ -140,6 +310,13 @@ export function startCombat(enemyData) {
   updateCombatSkillButtons();
   updateTransformUI();
   updateCombatItemButtons();
+  updateCombatStateUI();
+  renderBossPhaseBar();
+  renderEnemyParts();
+  renderCombatEnvironment();
+
+  // Abrir pantalla de preparación; el botón de inicio permite reabrirla
+  openCombatPrepOverlay();
 
   // Mostrar botón de inicio, ocultar acciones hasta que el jugador decida empezar
   document.getElementById('btn-start-combat').style.display = 'block';
@@ -148,16 +325,28 @@ export function startCombat(enemyData) {
   logCombat('— Prepárate. Presiona INICIAR BATALLA cuando estés listo —', 'log-info');
 }
 
+/**
+ * Devuelve el cooldown del enemigo en ms según su patrón de ataque.
+ * @returns {number} Cooldown en milisegundos
+ */
 export function getEnemyCooldown() {
   const pat = G.enemy?.pattern || 'default';
   return ENEMY_COOLDOWNS[pat] || 3200;
 }
 
+/**
+ * Detiene el intervalo de turno del enemigo y limpia la UI de advertencia/cooldown.
+ */
 export function stopEnemyLoop() {
   if (G.enemyLoopTimer) { clearInterval(G.enemyLoopTimer); G.enemyLoopTimer = null; }
   clearAttackWarning();
+  stopEnemyCdDisplay();
 }
 
+/**
+ * Inicia el intervalo de ataque automático del enemigo. Cada tick ejecuta tickCombatPassive,
+ * comprueba slow y ejecuta el ataque seleccionado (con advertencia si tiene daño).
+ */
 export function startEnemyLoop() {
   stopEnemyLoop(); // limpiar cualquier loop previo
   const cd = getEnemyCooldown();
@@ -168,8 +357,14 @@ export function startEnemyLoop() {
       return;
     }
 
-    // Tick DOT y buffs de jugador (antes del golpe, como antes)
+    // Iniciar cuenta regresiva visible del cooldown enemigo
+    startEnemyCdDisplay(cd);
+
+    // Tick DOT, buffs y estado avanzado de combate (combo/drama/heroico)
     tickCombatPassive();
+    tickComboDecay();
+    tickHeroicMoment();
+    updateCombatStateUI();
 
     if (!G.enemy || G.enemy.hp <= 0) { stopEnemyLoop(); return; }
 
@@ -187,18 +382,25 @@ export function startEnemyLoop() {
 
     if (atk.type === 'defend' || atk.type === 'buff') {
       // Acciones sin daño: ejecutar sin advertencia
+      stopEnemyCdDisplay();
       executeEnemyAction(atk);
     } else {
-      // Ataques con daño: mostrar advertencia primero
+      // Ataques con daño: ocultar cuenta regresiva, mostrar advertencia
+      stopEnemyCdDisplay();
+      openFocusWindow();
       showAttackWarning(atk, () => executeEnemyAction(atk));
     }
 
   }, cd);
 }
 
+/**
+ * Procesa efectos pasivos por turno: DOT del enemigo, buffs del jugador y cooldowns de habilidades.
+ */
 export function tickCombatPassive() {
   if (!G.enemy) return;
   G.enemy.turnCount = (G.enemy.turnCount || 0) + 1;
+  recordTurn();
 
   // DOT enemigo
   if (G.enemy.dot > 0) {
@@ -212,16 +414,7 @@ export function tickCombatPassive() {
     if (G.enemy.hp <= 0) {
       stopEnemyLoop();
       logCombat(`☠ ${G.enemy.name} muere por envenenamiento!`, 'log-crit');
-      flash('gold'); Music.setState('victory');
-      addToBestiary(G.enemy);
-      const _diffMult = Math.max(0.5, Math.min(2.0, G.enemy.maxHp / (getEnemyStatBudget(G.enemy.maxHp >= G.maxHp * 1.5).hpMax)));
-      const xpReward = Math.floor((G.enemy.maxHp / 2 + roll(10, 25)) * _diffMult);
-      gainXP(xpReward); checkBossSkillDrop();
-      setTimeout(async () => {
-        const msg = `El combate termina. ${G.enemy.name} muere envenenado.`;
-        endCombat();
-        try { await streamCombatTransition(msg); } catch(e) {}
-      }, 800);
+      finishCombatVictory(`El combate termina. ${G.enemy.name} muere envenenado.`);
       return;
     }
   }
@@ -242,6 +435,10 @@ export function tickCombatPassive() {
   });
 }
 
+/**
+ * Ejecuta la acción del enemigo (defensa, buff, o ataque con resolución de parry/esquiva/daño).
+ * @param {{ type: string, name?: string, dmgMult?: number, hits?: number, effect?: string, selfHeal?: number, chargeMsg?: string }} atk
+ */
 export function executeEnemyAction(atk) {
   if (!G.enemy || G.enemy.hp <= 0 || !G.inCombat) return;
 
@@ -266,27 +463,36 @@ export function executeEnemyAction(atk) {
     if (defendBtn) defendBtn.classList.remove('parry-window', 'holding');
     if (dodgeBtn)  dodgeBtn.classList.remove('parry-window');
 
-    // Capturar resultados y resetear para el próximo ataque
-    const parry = G.parryResult;
-    const dodge = G.dodgeResult;
+    // Resolver Ventana de Enfoque (parry/esquiva/bloqueo)
+    const focusResult = resolveFocusAction();
     G.parryResult = 'none';
     G.dodgeResult = 'none';
     G.defending   = false;
 
-    // ESQUIVA PERFECTA — 0 daño, en ventana
-    if (dodge === 'perfect') {
+    // ESQUIVA PERFECTA — 0 daño
+    if (focusResult?.type === 'dodge' && focusResult.perfect) {
       logCombat(`💨 ¡Esquivaste ${atk.name} por completo!`, 'log-miss');
+      recordDodge();
+      addCombo(1);
+      gainDramaFromEvent({ type: 'perfectDodge' });
+      updateCombatStateUI();
       return;
     }
 
+    // ESQUIVA NORMAL — 50% daño
+    const dodgeNormal = focusResult?.type === 'dodge' && !focusResult.perfect;
+
     // PARRY PERFECTO — 0 daño + contraataque + posible stun
-    if (parry === 'perfect') {
+    if (focusResult?.type === 'parry' && focusResult.perfect) {
       logCombat(`🛡 ¡PARRY! Contraatacas a ${G.enemy.name}!`, 'log-crit');
+      recordParry();
+      addCombo(2);
+      gainDramaFromEvent({ type: 'perfectParry' });
       const eqB = getEquipBonuses();
-      const counterDmg = roll(
+      const counterDmg = Math.floor(roll(
         Math.floor((G.str + eqB.str) * 0.3),
         Math.floor((G.str + eqB.str) * 0.5)
-      );
+      ) * getPlayerDamageMult());
       G.enemy.hp = Math.max(0, G.enemy.hp - counterDmg);
       logCombat(`⚡ Contraataque: ${counterDmg} daño a ${G.enemy.name}`, 'log-crit');
       const stunChance = 0.4 + (G.agi - 10) * 0.02;
@@ -299,10 +505,13 @@ export function executeEnemyAction(atk) {
       hitEnemyAvatar();
       Music.sfx('crit');
       updateEnemyBar(); updateEnemyStatusUI();
+      updateCombatStateUI();
       return;
     }
 
-    // dodge === 'normal' ya no existe — esquiva solo cuenta si fue en ventana (perfect)
+    // PARRY NORMAL / BLOQUEO — 40% daño
+    const parryHold = focusResult?.type === 'parry' && !focusResult.perfect;
+    const blockHold = focusResult?.type === 'block';
 
     if (G.evasionActive && Math.random() < 0.80) {
       G.evasionActive = false;
@@ -314,12 +523,19 @@ export function executeEnemyAction(atk) {
         logCombat(`Esquivaste ${atk.name} de ${G.enemy.name}!`, 'log-miss');
       } else {
         let totalDmg = 0;
+        const damageTakenMult = getPlayerDamageTakenMult() * getHeroicDamageTakenMult();
         for (let h = 0; h < numHits; h++) {
-          let dmg = Math.floor(baseDmg * dmgMult);
-          if (parry === 'hold')    dmg = Math.floor(dmg * 0.4);
+          let dmg = Math.floor(baseDmg * dmgMult * damageTakenMult);
+          if (dodgeNormal) dmg = Math.floor(dmg * 0.5);
+          if (parryHold || blockHold) dmg = Math.floor(dmg * 0.4);
           if (G.barrierActive) { dmg = Math.floor(dmg * 0.30); G.barrierActive = false; }
           if (G.shieldActive)  { dmg = 0; G.shieldActive = false; logCombat('Escudo Arcano absorbe el ataque!', 'log-info'); }
           totalDmg += dmg;
+        }
+        if (G.allyGuard) {
+          totalDmg = Math.floor(totalDmg * 0.5);
+          G.allyGuard = false;
+          if (totalDmg > 0) logCombat('🛡 Un aliado absorbe parte del golpe', 'log-info');
         }
         if (totalDmg > 0) {
           // Aplicar pasiva de recibir daño
@@ -330,16 +546,26 @@ export function executeEnemyAction(atk) {
         }
         if (totalDmg > 0) {
           G.hp = Math.max(0, G.hp - totalDmg);
+          recordHitTaken();
+          recordDamageReceived(totalDmg);
+          resetCombo();
+          gainDramaFromEvent({ type: 'damageTaken' });
           const hitText     = numHits > 1 ? ` (${numHits} golpes)` : '';
           const chargedText = atk.chargeMsg ? ' ¡ATAQUE CARGADO!' : '';
-          const blockText   = parry === 'hold' ? ' (bloqueado)' : '';
+          const blockText   = (parryHold || blockHold) ? ' (bloqueado)' : '';
           logCombat(`${G.enemy.name} usa ${atk.name}: ${totalDmg} daño${hitText}${chargedText}${blockText}`,
             atk.chargeMsg ? 'log-crit' : 'log-dmg');
-          spawnDamageNumber(parry === 'hold' ? `🛡${totalDmg}` : `-${totalDmg}`, atk.chargeMsg ? 'crit' : 'dmg');
+          spawnDamageNumber((parryHold || blockHold) ? `🛡${totalDmg}` : `-${totalDmg}`, atk.chargeMsg ? 'crit' : 'dmg');
           shakePanel();
           Music.sfx(atk.chargeMsg ? 'crit' : 'hit');
           flash('red');
+        } else if (dodgeNormal || parryHold || blockHold) {
+          // Defensa parcial sin daño final — gana algo de drama
+          if (dodgeNormal) recordDodge();
+          if (parryHold) recordParry();
+          gainDramaFromEvent({ type: dodgeNormal ? 'dodge' : 'parry' });
         }
+        updateCombatStateUI();
         if (atk.effect === 'slow') logCombat('¡El frío te ralentiza!', 'log-info');
         if (atk.effect === 'curse' && !G.statusEffects.includes('Maldito')) {
           G.statusEffects.push('Maldito');
@@ -388,6 +614,10 @@ export function executeEnemyAction(atk) {
   }
 }
 
+/**
+ * Maneja la muerte en la historia de Aistair: incrementa loop, guarda memoria, restaura checkpoint.
+ * @param {string} defeatedBy - Nombre del enemigo que causó la muerte
+ */
 export function triggerAistairDeath(defeatedBy) {
   stopEnemyLoop();
   endCombat();
@@ -569,8 +799,12 @@ Aistair lleva la cuenta. Tú también. Ya no os sorprendéis el uno al otro.`;
   setTimeout(() => Music.updateAmbientMusic(G.currentZone, G.timeOfDay, G.weather), 1500);
 }
 
+/**
+ * Inicia la batalla activa: cierra overlay de preparación, habilita acciones y arranca el loop enemigo.
+ */
 export function beginBattle() {
   if (!G.inCombat || !G.enemy) return;
+  closeCombatPrepOverlay();
   G.combatStarted = true;
 
   // Ocultar botón de inicio y mostrar acciones
@@ -606,6 +840,12 @@ export function beginBattle() {
   updateUI();
 }
 
+/**
+ * Aplica pasivas de clase al atacar (sanador robo vital, mago reacción arcana, asesino sombra perpetua).
+ * @param {number} dmg - Daño infligido
+ * @param {boolean} isCrit - Si el ataque fue crítico
+ * @param {boolean} isMagic - Si el ataque fue mágico
+ */
 export function applyPassiveOnAttack(dmg, isCrit, isMagic) {
   const cls = G.playerClass;
 
@@ -649,6 +889,11 @@ export function applyPassiveOnAttack(dmg, isCrit, isMagic) {
   updateUI();
 }
 
+/**
+ * Aplica pasivas de clase al recibir daño (guerrero bloqueo, paladín aura, asesino sombra perpetua).
+ * @param {{ value: number }} dmgRef - Objeto con referencia al daño recibido (modificable)
+ * @returns {boolean} true si el daño se esquivó completamente
+ */
 export function applyPassiveOnHit(dmgRef) {
   const cls = G.playerClass;
 
@@ -678,6 +923,10 @@ export function applyPassiveOnHit(dmgRef) {
   return false;
 }
 
+/**
+ * Devuelve el multiplicador de daño extra para nigromante si el enemigo tiene estados negativos.
+ * @returns {number} 1.30 si aplica, 1.0 en caso contrario
+ */
 export function getNigroBonus() {
   if (G.playerClass !== 'nigromante') return 1.0;
   const hasNegative = G.enemy && (
@@ -688,6 +937,10 @@ export function getNigroBonus() {
   return hasNegative ? 1.30 : 1.0;
 }
 
+/**
+ * Devuelve true si el cazador tiene su primer golpe disponible (crítico garantizado).
+ * @returns {boolean} true si debe forzarse crítico
+ */
 export function getCazadorFirstStrike() {
   if (G.playerClass !== 'cazador') return false;
   if (!G.passive.firstAttackUsed) {
@@ -697,6 +950,9 @@ export function getCazadorFirstStrike() {
   return false;
 }
 
+/**
+ * Finaliza el combate: limpia el estado, la UI, los timers y restaura la interfaz de navegación.
+ */
 export function endCombat() {
   stopEnemyLoop();
   // Limpiar cooldown de transformación
@@ -712,6 +968,7 @@ export function endCombat() {
   G.defending     = false;
   G.enemy         = null;
   G.lastTurnWasCombat = true;
+  resetCombatState();
 
   // Re-habilitar todos los botones de acción y limpiar cooldown bars
   ['btn-attack','magic-btn','btn-defend','btn-heal','btn-dodge'].forEach(id => {
@@ -738,10 +995,20 @@ export function endCombat() {
   setTimeout(() => Music.updateAmbientMusic(G.currentZone, G.timeOfDay, G.weather), 500);
 }
 
+/**
+ * Número aleatorio entero en rango [min, max].
+ * @param {number} min - Valor mínimo
+ * @param {number} max - Valor máximo
+ * @returns {number} Entero aleatorio
+ */
 export function roll(min, max) {
   return Math.floor(Math.random() * (max - min + 1)) + min;
 }
 
+/**
+ * Usa una habilidad del jugador en combate. Maneja tipos: ataque, magia, cura, buff, escudo, barrera, evasión, debuff, dot.
+ * @param {string} skillId - ID de la habilidad a usar
+ */
 export function useSkill(skillId) {
   if (!G.inCombat || !G.enemy || G.isLoading) return;
   const sk = G.skills.find(s => s.id === skillId);
@@ -888,22 +1155,28 @@ export function useSkill(skillId) {
     logCombat(`✦ ${G.enemy.name} ha sido derrotado!`, 'log-crit');
     flash('gold'); Music.setState('victory'); Music.sfx('crit');
     addToBestiary(G.enemy);
-    const budget = getEnemyStatBudget(G.enemy.maxHp >= G.maxHp * 1.5);
-    const difficultyMult = Math.max(0.5, Math.min(2.0, G.enemy.maxHp / budget.hpMax));
-    const xpReward = Math.floor((G.enemy.maxHp / 2 + roll(10, 25)) * difficultyMult);
+    const { xp: xpReward } = computeCombatRewards({
+      enemyMaxHp: G.enemy.maxHp,
+      playerMaxHp: G.maxHp,
+      isBoss: G.enemy.maxHp >= G.maxHp * 1.5,
+      luckBonus: (G.luck || 0) / 100,
+    });
     gainXP(xpReward);
     // Check world skill drop
     checkBossSkillDrop();
     setTimeout(async () => {
       const msg = `El combate termina. Derroto a ${G.enemy.name}.`;
       endCombat();
-      try { await streamCombatTransition(msg); } catch(e) {}
+      try { await streamCombatTransition(msg); } catch(e) { console.error('[combat] error en transición de combate:', e); }
     }, 800);
     return;
   }
   // El loop del enemigo (startEnemyLoop) maneja el turno automáticamente
 }
 
+/**
+ * Comprueba si el enemigo derrotado deja caer una habilidad mundial (skill drop).
+ */
 export function checkBossSkillDrop() {
   if (!G.enemy) return;
   // Boss = high HP enemy gets a skill drop chance
@@ -918,8 +1191,14 @@ export function checkBossSkillDrop() {
   }
 }
 
-export function playerActionCooldown(action) {
-  const ms  = PLAYER_COOLDOWNS[action] || 1200;
+/**
+ * Activa la barra de cooldown visual para una acción del jugador y deshabilita el botón temporalmente.
+ * @param {string} action - Identificador de la acción ('attack', 'magic', 'heal', etc.)
+ * @param {number} [speedMult=1] - Multiplicador de velocidad (menor = más rápido)
+ */
+export function playerActionCooldown(action, speedMult = 1) {
+  const baseMs = PLAYER_COOLDOWNS[action] || 1200;
+  const ms = Math.max(300, Math.floor(baseMs / speedMult));
   const btn = document.getElementById(ACTION_BTN_MAP[action]);
   const bar = document.getElementById(ACTION_BAR_MAP[action]);
   if (!btn || !bar) return;
@@ -940,6 +1219,10 @@ export function playerActionCooldown(action) {
   }, ms);
 }
 
+/**
+ * Ejecuta una acción de combate del jugador según el tipo: ataque, magia, cura, defensa, esquiva.
+ * @param {string} action - Tipo de acción ('attack', 'magic', 'heal', 'defend', 'dodge')
+ */
 export function combatAction(action) {
   if (!G.inCombat || !G.enemy || G.isLoading || !G.combatStarted) return;
 
@@ -948,13 +1231,18 @@ export function combatAction(action) {
   const btn   = btnId ? document.getElementById(btnId) : null;
   if (btn && btn.disabled) return;
 
-  // Activar cooldown del jugador para esta acción
-  playerActionCooldown(action);
+  // Activar cooldown del jugador para esta acción (modificado por postura y Momento Heroico)
+  const atkSpeedMult = action === 'attack' ? getPlayerAttackSpeedMult() * getHeroicAttackSpeedMult() : 1;
+  playerActionCooldown(action, atkSpeedMult);
 
   G.defending = false;
+  const stanceDamageMult = getPlayerDamageMult();
+  const heroicDamageMult = getHeroicDamageMult();
+  const comboBonus = 1 + getComboDamageBonus();
   let playerDmg = 0, mpCost = 0, healAmt = 0;
   let isCrit = false;
   const eqB = getEquipBonuses();
+  let sequenceProc = null;
 
   if (action === 'attack') {
     const effectiveStr = G.str + eqB.str;
@@ -966,34 +1254,54 @@ export function combatAction(action) {
     playerDmg = roll(effectiveStr, effectiveStr + 6) + Math.floor(effectiveStr / 3);
     // Nigromante — Drenaje Eterno
     playerDmg = Math.floor(playerDmg * getNigroBonus());
+    playerDmg = Math.floor(playerDmg * stanceDamageMult * heroicDamageMult * comboBonus * (1 + (G.enemy.exposed || 0)));
     if (isCrit) playerDmg = Math.floor(playerDmg * 1.8);
     const miss = Math.random() < 0.05;
     if (miss) { logCombat('Fallaste el ataque...', 'log-miss'); spawnDamageNumber('miss', 'miss'); }
     else {
       G.enemy.hp = Math.max(0, G.enemy.hp - playerDmg);
+      recordDamageDealt(playerDmg);
+      checkPhaseTransitionAndNotify();
       logCombat(isCrit ? `⚡ CRÍTICO! ${playerDmg} daño a ${G.enemy.name}` : `⚔ ${playerDmg} daño a ${G.enemy.name}`,
         isCrit ? 'log-crit' : 'log-dmg');
       spawnDamageNumber(isCrit ? `⚡${playerDmg}` : `-${playerDmg}`, isCrit ? 'crit' : 'dmg');
       hitEnemyAvatar();
       Music.sfx(isCrit?'crit':'attack'); if (isCrit) flash('gold');
       applyPassiveOnAttack(playerDmg, isCrit, false);
+      addCombo(1);
+      gainDramaFromEvent({ type: isCrit ? 'crit' : 'hit' });
+      sequenceProc = recordAction('attack');
+      applySequenceEffect(sequenceProc, playerDmg);
+      // Sombría — lifesteal
+      const stance = getCurrentStance().config;
+      if (stance.lifeStealRatio) {
+        const ls = Math.floor(playerDmg * stance.lifeStealRatio);
+        if (ls > 0) { G.hp = Math.min(G.maxHp, G.hp + ls); logCombat(`🌑 Robas ${ls} HP`, 'log-heal'); spawnDamageNumber(`+${ls}`, 'heal'); }
+      }
     }
   } else if (action === 'magic') {
-    mpCost = G.playerClass === 'mago' ? 15 : G.playerClass === 'sanador' ? 12 : 10;
+    const baseMpCost = G.playerClass === 'mago' ? 15 : G.playerClass === 'sanador' ? 12 : 10;
+    mpCost = Math.max(1, Math.floor(baseMpCost * getPlayerMpCostMult()));
     if (G.mp < mpCost) { logCombat('Sin MP suficiente', 'log-miss'); return; }
     G.mp -= mpCost;
-    const magMult = G.playerClass === 'mago' ? 2.2 : G.playerClass === 'sanador' ? 1.8 : 1.5;
+    const magMult = (G.playerClass === 'mago' ? 2.2 : G.playerClass === 'sanador' ? 1.8 : 1.5) * getPlayerSkillPowerMult();
     isCrit = Math.random() < 0.12 + (G.mag - 10) * 0.012;
     playerDmg = Math.floor(roll(G.mag, G.mag + 5) * magMult);
-    playerDmg = Math.floor(playerDmg * getNigroBonus());
+    playerDmg = Math.floor(playerDmg * getNigroBonus() * heroicDamageMult * comboBonus * (1 + (G.enemy.exposed || 0)));
     if (isCrit) playerDmg = Math.floor(playerDmg * 1.7);
     G.enemy.hp = Math.max(0, G.enemy.hp - playerDmg);
+    recordDamageDealt(playerDmg);
+    checkPhaseTransitionAndNotify();
     logCombat(isCrit ? `✨ CRÍTICO MÁGICO! ${playerDmg} daño` : `✦ Habilidad: ${playerDmg} daño mágico`,
       isCrit ? 'log-crit' : 'log-dmg');
     spawnDamageNumber(isCrit ? `✨${playerDmg}` : `-${playerDmg}`, isCrit ? 'crit' : 'dmg');
     hitEnemyAvatar();
     Music.sfx(isCrit?'crit':'magic'); if (isCrit) flash('gold');
     applyPassiveOnAttack(playerDmg, isCrit, true);
+      addCombo(1);
+      gainDramaFromEvent({ type: isCrit ? 'crit' : 'hit' });
+      sequenceProc = recordAction('magic');
+      applySequenceEffect(sequenceProc, playerDmg, mpCost);
   } else if (action === 'heal') {
     mpCost = 20;
     if (G.mp < mpCost) { logCombat('Sin MP para curar', 'log-miss'); return; }
@@ -1005,81 +1313,55 @@ export function combatAction(action) {
     spawnDamageNumber(`+${healAmt}`, 'heal');
     flash('heal');
     Music.sfx('heal');
+    recordAction('heal');
   } else if (action === 'defend') {
-    if (!G.parryWindow) {
+    if (!isFocusWindowActive()) {
       // Fuera de ventana — defensa inútil, feedback visual
       logCombat('🛡 No hay ataque que defender ahora.', 'log-info');
       const db = document.getElementById('btn-defend');
       if (db) { db.style.opacity = '0.4'; setTimeout(() => { if(db) db.style.opacity = ''; }, 400); }
       return;
     }
-    // Demasiado temprano — primeros 40% de la ventana
-    const elapsed = Date.now() - (G.parryWindowStart || 0);
-    if (elapsed < WARNING_DURATION * 0.40) {
-      logCombat('🛡 Demasiado pronto — espera el momento exacto.', 'log-miss');
-      const db = document.getElementById('btn-defend');
-      if (db) { db.style.opacity = '0.4'; setTimeout(() => { if(db) db.style.opacity = ''; }, 500); }
+    if (!setFocusAction('parry')) {
+      logCombat('🛡 La ventana de enfoque ya cerró.', 'log-miss');
       return;
     }
-    // PARRY/BLOQUEO — solo válido en el último 60% de la ventana
-    G.parryResult = 'perfect';
-    G.defending   = false;
-    logCombat('⚡ ¡PARRY PERFECTO! Contraataque listo...', 'log-crit');
+    const stance = getCurrentStance().config;
+    logCombat(`🛡 Preparas un ${stance.parryWindowMult >= 1.2 ? 'parry amplio' : 'parry'}...`, 'log-info');
     flashParry();
-    Music.sfx('crit');
     const db = document.getElementById('btn-defend');
     if (db) { db.classList.remove('parry-window'); db.classList.add('holding'); }
     setTimeout(() => { const db2 = document.getElementById('btn-defend'); if (db2) db2.classList.remove('holding'); }, 600);
+    const proc = recordAction('defend');
+    applySequenceEffect(proc, 0);
     return;
   } else if (action === 'dodge') {
-    if (!G.parryWindow) {
+    if (!isFocusWindowActive()) {
       // Fuera de ventana — esquiva inútil, feedback visual
       logCombat('💨 No hay ataque que esquivar ahora.', 'log-info');
       const dg = document.getElementById('btn-dodge');
       if (dg) { dg.style.opacity = '0.4'; setTimeout(() => { if(dg) dg.style.opacity = ''; }, 400); }
       return;
     }
-    // Demasiado temprano — primeros 40% de la ventana
-    const elapsedD = Date.now() - (G.parryWindowStart || 0);
-    if (elapsedD < WARNING_DURATION * 0.40) {
-      logCombat('💨 Demasiado pronto — espera a que el ataque se acerque.', 'log-miss');
-      const dg = document.getElementById('btn-dodge');
-      if (dg) { dg.style.opacity = '0.4'; setTimeout(() => { if(dg) dg.style.opacity = ''; }, 500); }
+    if (!setFocusAction('dodge')) {
+      logCombat('💨 La ventana de enfoque ya cerró.', 'log-miss');
       return;
     }
-    // ESQUIVA PERFECTA — solo válida en el último 60% de la ventana
-    G.dodgeResult = 'perfect';
-    logCombat('💨 ¡ESQUIVA PERFECTA!', 'log-crit');
+    const stance = getCurrentStance().config;
+    logCombat(`💨 Preparas una ${stance.dodgeWindowMult >= 1.2 ? 'esquiva amplia' : 'esquiva'}...`, 'log-info');
     flashParry();
-    Music.sfx('crit');
+    const proc = recordAction('dodge');
+    applySequenceEffect(proc, 0);
     return;
   }
 
   updateEnemyBar();
+  updateCombatStateUI();
 
   // Check enemy death
   if (G.enemy.hp <= 0) {
     logCombat(`✦ ${G.enemy.name} ha sido derrotado!`, 'log-crit');
-    flash('gold');
-    Music.setState('victory');
-    Music.sfx('crit');
-    addToBestiary(G.enemy);
-    reportKill(G.enemy.name);
-    const _diffMult = Math.max(0.5, Math.min(2.0, G.enemy.maxHp / (getEnemyStatBudget(G.enemy.maxHp >= G.maxHp * 1.5).hpMax)));
-      const xpReward = Math.floor((G.enemy.maxHp / 2 + roll(10, 25)) * _diffMult);
-    gainXP(xpReward);
-
-    // Tell AI enemy is defeated
-    setTimeout(async () => {
-      const msg = `El combate termina. Derroto a ${G.enemy.name}.`;
-      endCombat();
-      setLoading(true);
-      try {
-        const raw = await callClaude(msg, buildSystemPrompt());
-        processResponse(raw);
-      } catch(e) {}
-      setLoading(false);
-    }, 800);
+    finishCombatVictory(`El combate termina. Derroto a ${G.enemy.name}.`);
     return;
   }
 
@@ -1087,6 +1369,10 @@ export function combatAction(action) {
   allyAttackPhase(() => {});
 }
 
+/**
+ * Ejecuta los ataques de los aliados activos de forma asíncrona con retraso escalonado.
+ * @param {Function} callback - Función a ejecutar tras todos los ataques de aliados
+ */
 export function allyAttackPhase(callback) {
   const allies = getActiveAllies();
   if (!allies.length || !G.enemy || G.enemy.hp <= 0) {
@@ -1100,53 +1386,69 @@ export function allyAttackPhase(callback) {
     setTimeout(() => {
       if (!G.enemy || G.enemy.hp <= 0) return;
 
-      // Determine ally role & damage based on their data
+      const order = getAllyOrderConfig(ally.id || ally.name);
       const allyPower = Math.max(6, Math.floor(G.level * 1.4 + (ally.affinity || 50) / 12));
       const isCrit = Math.random() < 0.12;
       const miss = Math.random() < 0.08;
 
-      // Role-based attack style
       const isHealer = ally.role && /cura|priest|sacerd|sana/i.test(ally.role);
       const isMage   = ally.role && /mago|hech|bruj|arcan/i.test(ally.role);
       const isRogue  = ally.role && /ladron|sombra|asesino|explorador/i.test(ally.role);
+
+      // Apoyo / sanador: curar si el jugador está herido
+      const playerNeedsHeal = G.hp < G.maxHp * 0.75;
+      if ((isHealer || order.id === 'support') && order.healMult > 0 && playerNeedsHeal) {
+        const synergy = getPartySynergy();
+        const healAmt = Math.floor(roll(allyPower, allyPower + 8) * order.healMult * synergy.healMult);
+        G.hp = Math.min(G.maxHp, G.hp + healAmt);
+        logCombat(`${ally.avatar || '👤'} ${ally.name} (${order.name}) te cura ${healAmt} HP`, 'log-heal');
+        Music.sfx('heal');
+        updateUI();
+        return;
+      }
+
+      // Defensivo: chance de proteger al jugador en lugar de atacar
+      if (order.id === 'defensive' && Math.random() < order.defendChance) {
+        G.allyGuard = true;
+        logCombat(`${ally.avatar || '👤'} ${ally.name} (${order.name}) se interpone para protegerte`, 'log-info');
+        return;
+      }
 
       let dmg = 0;
       let atkLabel = '';
       let logType = 'log-info';
 
-      if (isHealer) {
-        // Healer allies heal the player instead
-        const healAmt = roll(allyPower, allyPower + 8);
-        G.hp = Math.min(G.maxHp, G.hp + healAmt);
-        logCombat(`✨ ${ally.avatar || '👤'} ${ally.name} te cura ${healAmt} HP`, 'log-heal');
-        Music.sfx('heal');
-        updateUI();
-        return;
-      } else if (isMage) {
+      if (isMage) {
         dmg = roll(allyPower + 4, allyPower + 12);
         if (isCrit) dmg = Math.floor(dmg * 1.9);
         atkLabel = isCrit ? `✨ CRÍTICO MÁGICO!` : `✦ Conjuro`;
         logType = isCrit ? 'log-crit' : 'log-dmg';
       } else if (isRogue) {
         dmg = roll(allyPower + 2, allyPower + 10);
-        if (isCrit) dmg = Math.floor(dmg * 2.2); // crit más alto
+        if (isCrit) dmg = Math.floor(dmg * 2.2);
         atkLabel = isCrit ? `⚡ GOLPE FURTIVO CRÍTICO!` : `🗡 Ataque furtivo`;
         logType = isCrit ? 'log-crit' : 'log-dmg';
       } else {
-        // Default warrior-style
         dmg = roll(allyPower, allyPower + 8);
         if (isCrit) dmg = Math.floor(dmg * 1.7);
         atkLabel = isCrit ? `⚡ CRÍTICO!` : `⚔ Ataque`;
         logType = isCrit ? 'log-crit' : 'log-dmg';
       }
 
+      const synergy = getPartySynergy();
+      dmg = Math.floor(dmg * order.damageMult * synergy.damageMult);
+
       if (miss) {
         logCombat(`${ally.avatar || '👤'} ${ally.name} falla el ataque...`, 'log-miss');
         return;
       }
 
-      G.enemy.hp = Math.max(0, G.enemy.hp - dmg);
-      logCombat(`${ally.avatar || '👤'} ${ally.name} — ${atkLabel}: ${dmg} daño a ${G.enemy.name}`, logType);
+      const finalDmg = Math.floor(dmg * (1 + (G.enemy.exposed || 0)));
+      G.enemy.hp = Math.max(0, G.enemy.hp - finalDmg);
+      recordDamageDealt(finalDmg);
+      addCombo(1);
+      checkPhaseTransitionAndNotify();
+      logCombat(`${ally.avatar || '👤'} ${ally.name} (${order.name}) — ${atkLabel}: ${finalDmg} daño a ${G.enemy.name}`, logType);
       if (isCrit) { Music.sfx('crit'); flash('gold'); }
       else Music.sfx('attack');
       updateEnemyBar();
@@ -1154,18 +1456,7 @@ export function allyAttackPhase(callback) {
       // Check if ally killed the enemy
       if (G.enemy.hp <= 0) {
         logCombat(`✦ ${G.enemy.name} cae ante ${ally.name}!`, 'log-crit');
-        flash('gold');
-        Music.setState('victory');
-        Music.sfx('crit');
-        addToBestiary(G.enemy);
-        const _diffMult = Math.max(0.5, Math.min(2.0, G.enemy.maxHp / (getEnemyStatBudget(G.enemy.maxHp >= G.maxHp * 1.5).hpMax)));
-      const xpReward = Math.floor((G.enemy.maxHp / 2 + roll(10, 25)) * _diffMult);
-        gainXP(xpReward);
-      setTimeout(async () => {
-        const msg = `El combate termina. ${G.enemy.name} muere envenenado.`;
-        endCombat();
-        try { await streamCombatTransition(msg); } catch(e) {}
-      }, 800);
+        finishCombatVictory(`El combate termina. ${G.enemy.name} cae ante ${ally.name}.`);
       }
     }, delay);
   });
@@ -1174,6 +1465,9 @@ export function allyAttackPhase(callback) {
   setTimeout(callback, delay + 50);
 }
 
+/**
+ * Ejecuta el turno completo del enemigo: DOT, buffs, ataque con resolución de defensas y efectos.
+ */
 export function enemyTurn() {
   if (!G.enemy || G.enemy.hp <= 0) return;
   G.enemy.turnCount = (G.enemy.turnCount || 0) + 1;
@@ -1189,16 +1483,7 @@ export function enemyTurn() {
     updateEnemyBar(); updateEnemyStatusUI();
     if (G.enemy.hp <= 0) {
       logCombat(`☠ ${G.enemy.name} muere por envenenamiento!`, 'log-crit');
-      flash('gold'); Music.setState('victory');
-      addToBestiary(G.enemy);
-      const _diffMult = Math.max(0.5, Math.min(2.0, G.enemy.maxHp / (getEnemyStatBudget(G.enemy.maxHp >= G.maxHp * 1.5).hpMax)));
-      const xpReward = Math.floor((G.enemy.maxHp / 2 + roll(10, 25)) * _diffMult);
-      gainXP(xpReward); checkBossSkillDrop();
-      setTimeout(async () => {
-        const msg = `El combate termina. ${G.enemy.name} muere envenenado.`;
-        endCombat();
-        try { await streamCombatTransition(msg); } catch(e) {}
-      }, 800);
+      finishCombatVictory(`El combate termina. ${G.enemy.name} muere envenenado.`);
       return;
     }
   }
@@ -1333,11 +1618,19 @@ export function enemyTurn() {
   }
 }
 
+/**
+ * Devuelve el patrón de ataque del enemigo actual según su nombre de patrón.
+ * @returns {import('../data/world.js').EnemyPattern}
+ */
 export function getEnemyPattern() {
   if (!G.enemy || !G.enemy.pattern) return ENEMY_PATTERNS.default;
   return ENEMY_PATTERNS[G.enemy.pattern] || ENEMY_PATTERNS.default;
 }
 
+/**
+ * Selecciona el próximo ataque del enemigo por pesos desde su patrón.
+ * @returns {{ name: string, type: string, weight: number, dmgMult?: number, hits?: number, effect?: string, selfHeal?: number, chargeMsg?: string }}
+ */
 export function selectEnemyAttack() {
   const pat = getEnemyPattern();
   const attacks = pat.attacks;
@@ -1350,6 +1643,10 @@ export function selectEnemyAttack() {
   return attacks[0];
 }
 
+/**
+ * Usa un objeto consumible en combate (cura, MP, bomba, antídoto).
+ * @param {string} itemId - ID del objeto a usar
+ */
 export function useCombatItem(itemId) {
   if (!G.inCombat || !G.enemy) return;
   const item = G.consumables.find(c => c.id === itemId);
@@ -1383,12 +1680,12 @@ export function useCombatItem(itemId) {
     logCombat(`✦ ${G.enemy.name} ha sido derrotado!`, 'log-crit');
     flash('gold'); Music.setState('victory'); Music.sfx('crit');
     addToBestiary(G.enemy);
-    { const _dm = Math.max(0.5, Math.min(2.0, G.enemy.maxHp / (getEnemyStatBudget(G.enemy.maxHp >= G.maxHp * 1.5).hpMax))); gainXP(Math.floor((G.enemy.maxHp / 2 + roll(10, 25)) * _dm)); }
+    { const { xp: xpReward } = computeCombatRewards({ enemyMaxHp: G.enemy.maxHp, playerMaxHp: G.maxHp, isBoss: G.enemy.maxHp >= G.maxHp * 1.5, luckBonus: (G.luck || 0) / 100 }); gainXP(xpReward); }
     checkBossSkillDrop();
       setTimeout(async () => {
         const msg = `El combate termina. ${G.enemy.name} muere envenenado.`;
         endCombat();
-        try { await streamCombatTransition(msg); } catch(e) {}
+        try { await streamCombatTransition(msg); } catch(e) { console.error('[combat] error en transición de combate:', e); }
       }, 800);
     return;
   }
